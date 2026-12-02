@@ -115,12 +115,23 @@
   const LEVELS = [
     {
       id: 1,
-      name: "COLD START",
-      subtitle: "Click conduits to rotate and route Cyan plasma into the Core.",
+      name: "BELLOWS BASICS",
+      subtitle: "Reach the pump, pulse both linked hearths, and keep the core stable.",
       cols: 5,
       rows: 3,
       par: 8,
-      surgeInterval: 24,
+      timeLimit: 180,
+      surgeInterval: 34,
+      hearths: [
+        { id: 1, x: 340, temp: 58, minTemp: 42, maxTemp: 100, coolRate: 2.6 },
+        { id: 2, x: 620, temp: 54, minTemp: 42, maxTemp: 100, coolRate: 2.8 }
+      ],
+      bellows: [{ id: "A", x: 132, y: 504, hearthIds: [1, 2] }],
+      tutorial: [
+        "MOVE WITH WASD / ARROWS. Reach the bellows and press E or SPACE to compress air.",
+        "One pulse feeds both hearths. Watch temperature, wait for PSI to recharge, and route cyan plasma to the core.",
+        "Keep both hearths above 42°C until the reactor completes stabilization."
+      ],
       tiles: [
         { r: 0, c: 0, type: "block" },
         { r: 2, c: 0, type: "block" },
@@ -136,26 +147,46 @@
     },
     {
       id: 2,
-      name: "PRESSURE DROP",
-      subtitle: "Plasma loses 1 PSI per tile. Align the Inline Bellows to re-pressurize.",
-      cols: 7,
-      rows: 3,
-      par: 8,
-      surgeInterval: 21,
+      name: "DUAL-LANE RELAY",
+      subtitle: "Route both split lanes and manage each bellows before the short surge cycle.",
+      cols: 8,
+      rows: 5,
+      par: 10,
+      timeLimit: 105,
+      surgeInterval: 13,
+      hearths: [
+        { id: 1, x: 250, temp: 54, minTemp: 42, maxTemp: 100, coolRate: 5.2 },
+        { id: 2, x: 370, temp: 52, minTemp: 42, maxTemp: 100, coolRate: 5.5 },
+        { id: 3, x: 590, temp: 54, minTemp: 42, maxTemp: 100, coolRate: 5.2 },
+        { id: 4, x: 710, temp: 52, minTemp: 42, maxTemp: 100, coolRate: 5.5 }
+      ],
+      bellows: [
+        { id: "A", x: 132, y: 504, hearthIds: [1, 2] },
+        { id: "B", x: 828, y: 504, hearthIds: [3, 4] }
+      ],
       tiles: [
-        { r: 0, c: 0, type: "block" },
-        { r: 2, c: 0, type: "block" },
-        { r: 1, c: 3, type: "block" },
+        { r: 2, c: 1, type: "block" },
+        { r: 2, c: 2, type: "block" },
+        { r: 2, c: 3, type: "block" },
+        { r: 2, c: 4, type: "block" },
+        { r: 2, c: 5, type: "block" },
         { r: 2, c: 6, type: "block" },
-        { r: 1, c: 0, type: "emitter", color: "cyan", dirs: [DIR.E], pressure: 4 },
+        { r: 1, c: 0, type: "emitter", color: "cyan", dirs: [DIR.E], pressure: 8 },
         { r: 1, c: 1, type: "straight", rot: 0 },
-        { r: 1, c: 2, type: "elbow", rot: 2 },
-        { r: 0, c: 2, type: "elbow", rot: 0 },
-        { r: 0, c: 3, type: "booster", rot: 0, boostTo: 5 },
-        { r: 0, c: 4, type: "elbow", rot: 1 },
-        { r: 1, c: 4, type: "elbow", rot: 3 },
+        { r: 1, c: 2, type: "straight", rot: 1 },
+        { r: 1, c: 3, type: "booster", rot: 0, boostTo: 6 },
+        { r: 1, c: 4, type: "straight", rot: 1 },
         { r: 1, c: 5, type: "straight", rot: 0 },
-        { r: 1, c: 6, type: "core", color: "cyan", dirs: [DIR.W], reqPressure: 2 }
+        { r: 1, c: 6, type: "straight", rot: 1 },
+        { r: 1, c: 7, type: "core", color: "cyan", dirs: [DIR.W], reqPressure: 2 },
+        { r: 3, c: 0, type: "emitter", color: "amber", dirs: [DIR.E], pressure: 7 },
+        { r: 3, c: 1, type: "straight", rot: 1 },
+        { r: 3, c: 2, type: "straight", rot: 0 },
+        { r: 3, c: 3, type: "booster", rot: 1, boostTo: 6 },
+        { r: 3, c: 4, type: "straight", rot: 0 },
+        { r: 3, c: 5, type: "straight", rot: 1 },
+        { r: 3, c: 6, type: "straight", rot: 0 },
+        { r: 3, c: 7, type: "core", color: "amber", dirs: [DIR.W], reqPressure: 2 }
       ]
     },
     {
@@ -647,6 +678,13 @@
         cores: document.getElementById("hudCores"),
         status: document.getElementById("hudStatus"),
         surge: document.getElementById("hudSurge"),
+        temps: document.getElementById("hudTemps"),
+        pressure: document.getElementById("hudPressure"),
+        time: document.getElementById("hudTime"),
+        playerStatus: document.getElementById("hudPlayer"),
+        progress: document.getElementById("hudProgress"),
+        progressFill: document.getElementById("hudProgressFill"),
+        deckHint: document.getElementById("deckHint"),
         btnPrev: document.getElementById("btnPrevLevel"),
         btnSectors: document.getElementById("btnSectors"),
         btnNext: document.getElementById("btnNextLevel"),
@@ -684,6 +722,8 @@
       this.nextSurgeTimer = 0;
       this.surgeWarningTimer = 0;
       this.surgeElapsed = 0;
+      this.timeRemaining = 0;
+      this.tutorialStep = 0;
       this.hoverCell = null;
       this.mousePos = { x: -1, y: -1 };
       this.buttonHover = new Map();
@@ -712,27 +752,9 @@
       };
       this.playerSprites = this.buildPlayerSpriteSheet();
 
-      // Interactive Plasma-Conduit Bellows Assembly connected to 3 Forge Hearths
-      this.bellowsAssembly = {
-        x: 132,
-        y: 504,
-        radius: 22,
-        state: "idle", // 'idle' | 'compressing' | 'releasing'
-        compression: 0, // 0 = expanded, 1 = compressed
-        releaseGlow: 0, // 0..1 plasma surge along hearth conduits
-        airPressure: 100,
-        maxPressure: 100,
-        minFirePressure: 30,
-        fireCost: 35,
-        rechargeRate: 18,
-        hearths: [210, 480, 750],
-        energyFlow: 0
-      };
-      this.forgeHearths = [
-        { id: 1, x: 210, temp: 78, minTemp: 40, maxTemp: 100, pressure: 0, minPressure: 30, coolRate: 2.4 },
-        { id: 2, x: 480, temp: 72, minTemp: 40, maxTemp: 100, pressure: 0, minPressure: 30, coolRate: 2.8 },
-        { id: 3, x: 750, temp: 75, minTemp: 40, maxTemp: 100, pressure: 0, minPressure: 30, coolRate: 2.6 }
-      ];
+      this.bellowsAssemblies = [];
+      this.bellowsAssembly = null;
+      this.forgeHearths = [];
 
       this.bindEvents();
       this.loadLevel(0, false);
@@ -830,6 +852,40 @@
       this.surgeTimer = 0;
       this.surgeWarningTimer = 0;
       this.surgeElapsed = 0;
+      this.timeRemaining = lvl.timeLimit || 180;
+      this.tutorialStep = 0;
+      const defaultHearths = [
+        { id: 1, x: 210, temp: 78, minTemp: 40, maxTemp: 100, coolRate: 2.4 },
+        { id: 2, x: 480, temp: 72, minTemp: 40, maxTemp: 100, coolRate: 2.8 },
+        { id: 3, x: 750, temp: 75, minTemp: 40, maxTemp: 100, coolRate: 2.6 }
+      ];
+      const hearthConfigs = lvl.hearths || defaultHearths;
+      this.forgeHearths = hearthConfigs.map((hearth) => ({
+        ...hearth,
+        initialTemp: hearth.temp,
+        pressure: 0,
+        minPressure: hearth.minPressure || 30
+      }));
+      const bellowsConfigs = lvl.bellows || [{
+        id: "A",
+        x: 132,
+        y: 504,
+        hearthIds: this.forgeHearths.map((hearth) => hearth.id)
+      }];
+      this.bellowsAssemblies = bellowsConfigs.map((spec) => ({
+        ...spec,
+        radius: 22,
+        state: "idle",
+        compression: 0,
+        releaseGlow: 0,
+        airPressure: 100,
+        maxPressure: 100,
+        minFirePressure: 30,
+        fireCost: 35,
+        rechargeRate: spec.rechargeRate || 18,
+        energyFlow: 0
+      }));
+      this.bellowsAssembly = this.bellowsAssemblies[0];
       this.cols = lvl.cols;
       this.rows = lvl.rows;
       this.moves = 0;
@@ -889,23 +945,9 @@
         this.player.vy = 0;
         this.player.dir = DIR.E;
       }
-      if (this.bellowsAssembly) {
-        this.bellowsAssembly.airPressure = this.bellowsAssembly.maxPressure;
-        this.bellowsAssembly.state = "idle";
-        this.bellowsAssembly.compression = 0;
-        this.bellowsAssembly.releaseGlow = 0;
-        this.bellowsAssembly.energyFlow = 0;
-      }
-      if (this.forgeHearths) {
-        const starts = [78, 72, 75];
-        this.forgeHearths.forEach((h, i) => {
-          h.temp = starts[i];
-          h.pressure = 0;
-        });
-      }
       this.simulate(false);
       this.syncHUD();
-      if (keepScreen && this.screen === "victory") {
+      if (keepScreen && (this.screen === "victory" || this.screen === "failure")) {
         this.screen = "playing";
       }
     }
@@ -964,7 +1006,6 @@
       }
       this.sfx.playRotate();
       this.simulate(true);
-      this.syncHUD();
     }
 
     // -----------------------------------------------------------------------
@@ -1495,9 +1536,12 @@
             } else {
               this.screen = "sectors";
             }
+          } else if (this.screen === "failure") {
+            this.loadLevel(this.levelIndex, true);
+            this.screen = "playing";
           }
         } else if (e.key === "r" || e.key === "R") {
-          if (this.screen === "playing" || this.screen === "victory") {
+          if (this.screen === "playing" || this.screen === "victory" || this.screen === "failure") {
             this.loadLevel(this.levelIndex, true);
             this.screen = "playing";
           }
@@ -1576,9 +1620,45 @@
       this.dom.btnNext.disabled = this.levelIndex === LEVELS.length - 1;
       this.dom.btnUndo.disabled = this.history.length === 0 || this.screen !== "playing";
 
+      const progress = this.sim.totalCores > 0
+        ? Math.max(this.chargeProgress, (this.sim.poweredCores / this.sim.totalCores) * 0.65)
+        : 0;
+      this.dom.progress.textContent = `${Math.round(Math.min(100, progress * 100))}%`;
+      this.dom.progressFill.style.width = `${Math.min(100, progress * 100)}%`;
+      this.dom.cores.textContent = `${this.sim.poweredCores} / ${this.sim.totalCores} CORES`;
+      this.dom.temps.textContent = Array.from(
+        { length: Math.ceil(this.forgeHearths.length / 2) },
+        (_, row) => this.forgeHearths
+          .slice(row * 2, row * 2 + 2)
+          .map((hearth) => `H${hearth.id} ${Math.round(hearth.temp)}°`)
+          .join("  ")
+      ).join("\n");
+      this.dom.pressure.textContent = this.bellowsAssemblies
+        .map((assembly) => `${assembly.id} ${Math.round(assembly.airPressure)}`)
+        .join("  ");
+      const secondsLeft = Math.ceil(this.timeRemaining);
+      this.dom.time.textContent = `${String(Math.floor(secondsLeft / 60)).padStart(2, "0")}:${String(secondsLeft % 60).padStart(2, "0")}`;
+      this.dom.time.className = `telemetry-value${secondsLeft <= 20 ? " status-warning" : ""}`;
+      const nearbyBellows = this.getNearbyBellows();
+      this.dom.playerStatus.textContent = this.surgeTimer > 0
+        ? "SURGE LOCK"
+        : this.screen === "failure"
+          ? "TIME EXPIRED"
+          : nearbyBellows
+          ? `NEAR PUMP ${nearbyBellows.id}`
+          : this.player.moving
+            ? "MOVING"
+            : "IN TRENCH";
+      this.dom.playerStatus.className = `telemetry-value${this.surgeTimer > 0 ? " status-overload" : nearbyBellows ? " status-charging" : " status-nominal"}`;
+      this.dom.deckHint.textContent = this.getDeckInstruction();
+
       this.dom.status.className = "telemetry-value";
       this.dom.statusLamp.className = "brand-lamp";
-      if (this.surgeTimer > 0) {
+      if (this.screen === "failure") {
+        this.dom.status.textContent = "TIME EXPIRED";
+        this.dom.status.classList.add("status-overload");
+        this.dom.statusLamp.classList.add("warn");
+      } else if (this.surgeTimer > 0) {
         this.dom.status.textContent = "GRID SURGE";
         this.dom.status.classList.add("status-overload");
         this.dom.statusLamp.classList.add("warn");
@@ -1603,6 +1683,14 @@
         this.dom.status.classList.add("status-nominal");
       }
       this.syncSurgeHUD();
+    }
+
+    getDeckInstruction() {
+      const lvl = LEVELS[this.levelIndex];
+      if (this.screen === "playing" && lvl.tutorial) {
+        return lvl.tutorial[Math.min(this.tutorialStep, lvl.tutorial.length - 1)];
+      }
+      return lvl.subtitle;
     }
 
     syncSurgeHUD() {
@@ -1704,10 +1792,23 @@
       }
 
       if (this.screen === "playing") {
-        this.spotlightAngle += dt * 0.48;
-        this.updateVoltageSurge(dt);
-        this.updatePlayer(dt);
-        this.updateBellowsAssembly(dt);
+        this.timeRemaining = Math.max(0, this.timeRemaining - dt);
+        if (this.timeRemaining <= 0) {
+          this.screen = "failure";
+          this.sfx.playOverload();
+        } else {
+          this.spotlightAngle += dt * 0.48;
+          this.updateVoltageSurge(dt);
+          this.updatePlayer(dt);
+          for (const assembly of this.bellowsAssemblies) {
+            this.updateBellowsAssembly(assembly, dt);
+          }
+          this.updateHearths(dt);
+          if (this.levelIndex === 0 && this.sim.allSatisfied) {
+            this.tutorialStep = Math.max(this.tutorialStep, 2);
+          }
+        }
+        this.syncHUD();
       }
 
       // Stabilization charge meter (requires all cores powered AND all hearths >= minTemp)
@@ -1794,13 +1895,14 @@
       if (p.y > maxY) { p.y = maxY; p.vy = 0; }
 
       // Resolve collisions with Bellows Assembly (circle)
-      const ba = this.bellowsAssembly;
-      resolveCircleCircle(p, ba.x, ba.y, ba.radius);
+      for (const ba of this.bellowsAssemblies) {
+        resolveCircleCircle(p, ba.x, ba.y, ba.radius);
+      }
 
       // Resolve collisions with Forge Hearths & Relay Cabinets (rectangles)
-      for (const hx of ba.hearths) {
-        resolveCircleRect(p, hx - 28, 15, 56, 26);
-        resolveCircleRect(p, hx - 22, CANVAS_H - 46, 44, 20);
+      for (const hearth of this.forgeHearths) {
+        resolveCircleRect(p, hearth.x - 28, 15, 56, 26);
+        resolveCircleRect(p, hearth.x - 22, CANVAS_H - 46, 44, 20);
       }
 
       // Resolve collisions with solid block tiles on the grid
@@ -1818,37 +1920,67 @@
     }
 
     isNearBellowsAssembly() {
+      return Boolean(this.getNearbyBellows());
+    }
+
+    getNearbyBellows() {
       const p = this.player;
-      const ba = this.bellowsAssembly;
-      return circleCircleCollide(p.x, p.y, p.radius + 34, ba.x, ba.y, ba.radius);
+      let nearest = null;
+      let nearestDistance = Infinity;
+      for (const ba of this.bellowsAssemblies) {
+        const distance = Math.hypot(p.x - ba.x, p.y - ba.y);
+        if (
+          distance < nearestDistance &&
+          circleCircleCollide(p.x, p.y, p.radius + 34, ba.x, ba.y, ba.radius)
+        ) {
+          nearest = ba;
+          nearestDistance = distance;
+        }
+      }
+      return nearest;
+    }
+
+    getBellowsHearths(assembly) {
+      return assembly.hearthIds
+        .map((id) => this.forgeHearths.find((hearth) => hearth.id === id))
+        .filter(Boolean);
     }
 
     allHearthsWarm() {
       return this.forgeHearths.every((h) => h.temp >= h.minTemp);
     }
 
-    activateBellowsAssembly() {
-      const ba = this.bellowsAssembly;
+    isBellowsReady(assembly) {
+      const hearths = this.getBellowsHearths(assembly);
+      const requiredDelivery = hearths.reduce(
+        (max, hearth, index) => Math.max(max, hearth.minPressure + index * 3),
+        0
+      );
+      return assembly.airPressure >= Math.max(
+        assembly.minFirePressure,
+        assembly.fireCost + requiredDelivery
+      );
+    }
+
+    activateBellowsAssembly(assembly = this.getNearbyBellows()) {
+      const ba = assembly;
+      if (!ba) return;
       if (this.surgeTimer > 0) {
         this.sfx.playOverload();
         return;
       }
       if (ba.state !== "idle") return;
-      const requiredDelivery = this.forgeHearths.reduce(
-        (max, hearth, index) => Math.max(max, hearth.minPressure + index * 3),
-        0
-      );
-      if (ba.airPressure < Math.max(ba.minFirePressure, ba.fireCost + requiredDelivery)) {
+      if (!this.isBellowsReady(ba)) {
         this.sfx.playOverload();
         return;
       }
       ba.airPressure = Math.max(0, ba.airPressure - ba.fireCost);
       ba.state = "compressing";
       this.sfx.playBellows(true);
+      if (this.levelIndex === 0) this.tutorialStep = Math.max(this.tutorialStep, 1);
     }
 
-    updateBellowsAssembly(dt) {
-      const ba = this.bellowsAssembly;
+    updateBellowsAssembly(ba, dt) {
       if (ba.state === "idle" && ba.airPressure < ba.maxPressure) {
         ba.airPressure = Math.min(ba.maxPressure, ba.airPressure + ba.rechargeRate * dt);
       } else if (ba.state === "compressing") {
@@ -1859,8 +1991,9 @@
           ba.energyFlow = 0;
           this.sfx.playSurge();
           // Each manifold branch loses a small amount of pressure before delivery.
-          for (let index = 0; index < this.forgeHearths.length; index++) {
-            const h = this.forgeHearths[index];
+          const connectedHearths = this.getBellowsHearths(ba);
+          for (let index = 0; index < connectedHearths.length; index++) {
+            const h = connectedHearths[index];
             const deliveredPressure = Math.max(0, ba.airPressure - index * 3);
             h.pressure = deliveredPressure;
             h.temp = Math.min(h.maxTemp, h.temp + Math.round(deliveredPressure * 0.48));
@@ -1892,10 +2025,12 @@
         ba.energyFlow = Math.min(1, ba.energyFlow + dt * 0.9);
       }
 
-      // Gradually cool forge hearths over time
-      for (const h of this.forgeHearths) {
-        h.temp = Math.max(0, h.temp - h.coolRate * dt);
-        h.pressure = Math.max(0, h.pressure - 7 * dt);
+    }
+
+    updateHearths(dt) {
+      for (const hearth of this.forgeHearths) {
+        hearth.temp = Math.max(0, hearth.temp - hearth.coolRate * dt);
+        hearth.pressure = Math.max(0, hearth.pressure - 7 * dt);
       }
     }
 
@@ -1959,7 +2094,9 @@
 
       this.drawIndustrialBackdrop(ctx);
       this.drawSubstationTrench(ctx);
-      this.drawBellowsAssembly(ctx);
+      for (const assembly of this.bellowsAssemblies) {
+        this.drawBellowsAssembly(ctx, assembly);
+      }
       this.drawSideManifolds(ctx);
       this.drawGridBoard(ctx);
       this.drawPlayer(ctx);
@@ -1978,6 +2115,8 @@
         this.drawManualOverlay(ctx);
       } else if (this.screen === "victory") {
         this.drawVictoryOverlay(ctx);
+      } else if (this.screen === "failure") {
+        this.drawFailureOverlay(ctx);
       }
     }
 
@@ -2039,12 +2178,13 @@
       ctx.fillStyle = `rgba(20, 105, 255, ${pulse})`;
       ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
 
-      const arcs = [
-        [[210, 26], [210, CANVAS_H - 46]],
-        [[480, 26], [480, CANVAS_H - 46]],
-        [[750, 26], [750, CANVAS_H - 46]],
-        [[132, 500], [480, CANVAS_H - 54]]
-      ];
+      const arcs = this.forgeHearths.map((hearth) => [
+        [hearth.x, 26],
+        [hearth.x, CANVAS_H - 46]
+      ]);
+      for (const assembly of this.bellowsAssemblies) {
+        arcs.push([[assembly.x, assembly.y], [assembly.x, CANVAS_H - 54]]);
+      }
       const flicker = Math.floor(this.time * 24);
       ctx.save();
       ctx.lineCap = "round";
@@ -2244,7 +2384,12 @@
         );
       } else {
         ctx.fillStyle = "#8aa4c4";
-        ctx.fillText(lvl.subtitle.toUpperCase(), CANVAS_W / 2, CANVAS_H - 21);
+        ctx.fillText(
+          this.getDeckInstruction().toUpperCase(),
+          CANVAS_W / 2,
+          CANVAS_H - 21,
+          CANVAS_W - 190
+        );
       }
     }
 
@@ -3004,11 +3149,9 @@
       ctx.shadowBlur = 0;
 
       // Forge hearths (orange molten vents) along trench walls
-      const hearthXs = [210, 480, 750];
       const pulse = Math.sin(this.time * 3.4) * 0.15 + 0.85;
-      for (let i = 0; i < hearthXs.length; i++) {
-        const hx = hearthXs[i];
-        const hearth = this.forgeHearths[i];
+      for (const hearth of this.forgeHearths) {
+        const hx = hearth.x;
         // Upper electrical relay cabinet
         ctx.fillStyle = "#16202e";
         ctx.strokeStyle = "#31455f";
@@ -3049,30 +3192,31 @@
       ctx.restore();
     }
 
-    drawBellowsAssembly(ctx) {
-      const ba = this.bellowsAssembly;
+    drawBellowsAssembly(ctx, ba) {
+      const hearths = this.getBellowsHearths(ba);
+      if (hearths.length === 0) return;
       const glow = ba.releaseGlow;
-
-      ctx.save();
-      // Plasma-conduit pipes connecting Bellows Assembly to all 3 Forge Hearths
       const pipeY = CANVAS_H - 54;
+      const minHearthX = Math.min(...hearths.map((hearth) => hearth.x));
+      const maxHearthX = Math.max(...hearths.map((hearth) => hearth.x));
+      const trunkEndX = ba.x < minHearthX ? maxHearthX : minHearthX;
+      ctx.save();
       ctx.strokeStyle = glow > 0.05 ? "#ff9526" : "#2b3b52";
       ctx.lineWidth = 6;
       ctx.lineCap = "round";
       ctx.beginPath();
       ctx.moveTo(ba.x, ba.y + 8);
       ctx.lineTo(ba.x, pipeY);
-      ctx.lineTo(ba.hearths[ba.hearths.length - 1], pipeY);
+      ctx.lineTo(trunkEndX, pipeY);
       ctx.stroke();
 
-      for (const hx of ba.hearths) {
+      for (const hearth of hearths) {
         ctx.beginPath();
-        ctx.moveTo(hx, pipeY);
-        ctx.lineTo(hx, CANVAS_H - 42);
+        ctx.moveTo(hearth.x, pipeY);
+        ctx.lineTo(hearth.x, CANVAS_H - 42);
         ctx.stroke();
       }
 
-      // Glowing plasma surge inside pipes when air is released
       if (glow > 0.02) {
         ctx.strokeStyle = `rgba(0, 229, 255, ${glow})`;
         ctx.shadowColor = "#00e5ff";
@@ -3081,32 +3225,33 @@
         ctx.beginPath();
         ctx.moveTo(ba.x, ba.y + 8);
         ctx.lineTo(ba.x, pipeY);
-        ctx.lineTo(ba.hearths[ba.hearths.length - 1], pipeY);
+        ctx.lineTo(trunkEndX, pipeY);
         ctx.stroke();
 
-        for (const hx of ba.hearths) {
+        for (const hearth of hearths) {
           ctx.beginPath();
-          ctx.moveTo(hx, pipeY);
-          ctx.lineTo(hx, CANVAS_H - 42);
+          ctx.moveTo(hearth.x, pipeY);
+          ctx.lineTo(hearth.x, CANVAS_H - 42);
           ctx.stroke();
 
-          // Hearth plasma flare
-          const fg = ctx.createRadialGradient(hx, CANVAS_H - 38, 2, hx, CANVAS_H - 38, 48 * glow + 12);
+          const fg = ctx.createRadialGradient(
+            hearth.x, CANVAS_H - 38, 2, hearth.x, CANVAS_H - 38, 48 * glow + 12
+          );
           fg.addColorStop(0, `rgba(255, 210, 120, ${0.85 * glow})`);
           fg.addColorStop(0.5, `rgba(255, 149, 38, ${0.5 * glow})`);
           fg.addColorStop(1, "rgba(0, 229, 255, 0)");
           ctx.fillStyle = fg;
           ctx.beginPath();
-          ctx.arc(hx, CANVAS_H - 38, 48 * glow + 12, 0, Math.PI * 2);
+          ctx.arc(hearth.x, CANVAS_H - 38, 48 * glow + 12, 0, Math.PI * 2);
           ctx.fill();
         }
-        for (let index = 0; index < ba.hearths.length; index++) {
-          const hx = ba.hearths[index];
+        for (let index = 0; index < hearths.length; index++) {
+          const hearth = hearths[index];
           const points = [
             [ba.x, ba.y + 8],
             [ba.x, pipeY],
-            [hx, pipeY],
-            [hx, CANVAS_H - 42]
+            [hearth.x, pipeY],
+            [hearth.x, CANVAS_H - 42]
           ];
           const totalLength = points.slice(1).reduce((sum, point, i) =>
             sum + Math.hypot(point[0] - points[i][0], point[1] - points[i][1]), 0);
@@ -3139,7 +3284,6 @@
         ctx.shadowBlur = 0;
       }
 
-      // Bellows Assembly Housing & Accordion Pleats
       const comp = ba.compression;
       const bH = 26 - comp * 12;
       const bW = 28 + comp * 5;
@@ -3152,7 +3296,6 @@
       ctx.fill();
       ctx.stroke();
 
-      // Animated accordion ribs
       ctx.strokeStyle = glow > 0.1 ? "#9ef6ff" : "#ffbe73";
       ctx.lineWidth = 2;
       for (let i = -2; i <= 2; i++) {
@@ -3163,9 +3306,8 @@
         ctx.stroke();
       }
 
-      // Air Bladder Pressure Ring & Readout
       const pRatio = ba.airPressure / ba.maxPressure;
-      const canFire = ba.airPressure >= ba.minFirePressure;
+      const canFire = this.isBellowsReady(ba) && this.surgeTimer <= 0;
       ctx.strokeStyle = "#1b2838";
       ctx.lineWidth = 4;
       ctx.beginPath();
@@ -3186,10 +3328,12 @@
       ctx.fillStyle = canFire ? "#b8f6ff" : "#ff8a9c";
       ctx.font = "bold 9px Consolas, monospace";
       ctx.textAlign = "center";
+      ctx.fillStyle = "#dbe6f2";
+      ctx.fillText(`PUMP ${ba.id}`, ba.x, ba.y + 3);
+      ctx.fillStyle = canFire ? "#b8f6ff" : "#ff8a9c";
       ctx.fillText(`${Math.round(ba.airPressure)} PSI`, ba.x, ba.y + ba.radius + 16);
 
-      // Animated Temperature HUD Bars for each Forge Hearth
-      for (const h of this.forgeHearths) {
+      for (const h of hearths) {
         const bw = 54;
         const bh = 8;
         const bx = h.x - bw / 2;
@@ -3224,17 +3368,20 @@
         ctx.fillText(`${Math.round(h.temp)}°`, h.x, by - 5);
       }
 
-      // Proximity prompt when player is near Bellows Assembly
-      if (this.screen === "playing" && this.isNearBellowsAssembly()) {
+      if (this.screen === "playing" && this.getNearbyBellows() === ba) {
         ctx.fillStyle = "rgba(8, 16, 26, 0.9)";
-        ctx.strokeStyle = canFire ? "#ff9526" : "#ff3d5a";
+        ctx.strokeStyle = this.surgeTimer > 0 ? "#168aff" : canFire ? "#ff9526" : "#ff3d5a";
         ctx.lineWidth = 1.2;
         this.roundRect(ctx, ba.x - 42, ba.y - 44, 84, 16, 3, true, true);
-        ctx.fillStyle = canFire ? "#ffe0b2" : "#ff9aa8";
+        ctx.fillStyle = this.surgeTimer > 0 ? "#8ccfff" : canFire ? "#ffe0b2" : "#ff9aa8";
         ctx.font = "bold 9px Consolas, monospace";
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
-        ctx.fillText(canFire ? "[E / SPACE]" : "RECHARGING", ba.x, ba.y - 36);
+        ctx.fillText(
+          this.surgeTimer > 0 ? "GRID SURGE" : canFire ? "[E / SPACE]" : "RECHARGING",
+          ba.x,
+          ba.y - 36
+        );
       }
       ctx.restore();
     }
@@ -3534,9 +3681,9 @@
         ["ROTATABLE CONDUITS", "Left-click rotates CW; right-click rotates CCW. Fixed tiles are locked."],
         ["PRESSURE DECAY", "Pressure drops along pipes; each hearth branch receives a distinct delivered PSI."],
         ["INLINE BELLOWS (+P)", "Animated bellows compressor pipes boost passing plasma back up to full pressure."],
-        ["MANUAL BELLOWS (PUMP)", "Click to expand/retract its accordion arm, pushing a sliding conduit carriage."],
+        ["MANUAL BELLOWS (PUMP)", "Press E / SPACE near Pump A or B to feed its linked hearths; actuators shift carriages."],
         ["PNEUMATIC BELLOWS (AUTO)", "Automatically inflates when energized by plasma, shifting its carriage along the rail."],
-        ["OVERPASS & SURGES", "Cross-bridges isolate streams. Watch the voltage warning; surges briefly disable pumps."],
+        ["OVERPASS & SURGES", "Cross-bridges isolate streams. Surges lock both pumps briefly; watch the warning."],
         ["ROTATING SPOTLIGHT", "The moving cone reveals the playfield; objects outside its beam are darkened."]
       ];
 
@@ -3618,6 +3765,35 @@
           this.screen = "playing";
         });
       }
+    }
+
+    drawFailureOverlay(ctx) {
+      ctx.fillStyle = "rgba(5, 8, 13, 0.88)";
+      ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+
+      const pw = 440;
+      const ph = 220;
+      const px = (CANVAS_W - pw) / 2;
+      const py = (CANVAS_H - ph) / 2;
+      ctx.fillStyle = "#101925";
+      ctx.strokeStyle = "#ff3d5a";
+      ctx.lineWidth = 2;
+      this.roundRect(ctx, px, py, pw, ph, 10, true, true);
+
+      ctx.textAlign = "center";
+      ctx.fillStyle = "#ff6d82";
+      ctx.font = "bold 18px Consolas, monospace";
+      ctx.fillText("TIME LIMIT REACHED", CANVAS_W / 2, py + 54);
+      ctx.fillStyle = "#b7cce3";
+      ctx.font = "13px Segoe UI, sans-serif";
+      ctx.fillText("Reset the relay and balance the hearths sooner.", CANVAS_W / 2, py + 86);
+      this.addCanvasButton(px + 38, py + 132, 170, 42, "RETRY LEVEL", true, () => {
+        this.loadLevel(this.levelIndex, true);
+        this.screen = "playing";
+      });
+      this.addCanvasButton(px + 232, py + 132, 170, 42, "LEVEL DIRECTORY", false, () => {
+        this.screen = "sectors";
+      });
     }
 
     roundRect(ctx, x, y, w, h, r, fill, stroke) {

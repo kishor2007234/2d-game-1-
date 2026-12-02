@@ -132,10 +132,11 @@ body {
 }
 
 .telemetry-strip {
-  display: flex;
+  flex: 1 1 560px;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(78px, 1fr));
   align-items: stretch;
-  gap: 8px;
-  flex-wrap: wrap;
+  gap: 6px;
 }
 
 .telemetry-cell {
@@ -143,7 +144,8 @@ body {
   border: 1px solid #243144;
   border-radius: 5px;
   padding: 4px 10px;
-  min-width: 68px;
+  min-width: 0;
+  min-height: 48px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -152,7 +154,7 @@ body {
 }
 
 .telemetry-cell.status-cell {
-  min-width: 112px;
+  min-width: 0;
 }
 
 .telemetry-label {
@@ -168,6 +170,38 @@ body {
   font-weight: 700;
   color: var(--text-main);
   margin-top: 1px;
+}
+
+#hudTemps {
+  font-size: 0.72rem;
+  line-height: 1.2;
+  white-space: pre-line;
+}
+
+.telemetry-detail {
+  margin-top: 2px;
+  color: var(--text-muted);
+  font: 0.58rem var(--font-mono);
+  letter-spacing: 0.04em;
+}
+
+.hud-progress-track {
+  width: 100%;
+  height: 4px;
+  margin-top: 4px;
+  overflow: hidden;
+  background: #080d14;
+  border: 1px solid #293b50;
+  border-radius: 4px;
+}
+
+.hud-progress-track span {
+  display: block;
+  width: 0;
+  height: 100%;
+  background: linear-gradient(90deg, #00a6c7, #2cff9e);
+  box-shadow: 0 0 7px rgba(0, 229, 255, 0.7);
+  transition: width 0.2s ease;
 }
 
 .telemetry-value.status-nominal {
@@ -228,7 +262,7 @@ body {
 #gameCanvas {
   display: block;
   width: 100%;
-  max-width: min(960px, calc((100dvh - 180px) * 1.6));
+  max-width: min(960px, calc(100vw - 64px));
   aspect-ratio: 960 / 600;
   height: auto;
   background: #080c12;
@@ -346,6 +380,11 @@ body {
     justify-content: center;
   }
 
+  .telemetry-strip {
+    width: 100%;
+    flex-basis: 100%;
+  }
+
   .control-deck {
     justify-content: center;
   }
@@ -357,11 +396,15 @@ body {
   }
 
   #gameCanvas {
-    max-width: min(960px, calc((100dvh - 230px) * 1.6));
+    max-width: min(960px, calc(100vw - 44px));
   }
 }
 
 @media (max-width: 480px) {
+  .telemetry-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
   .telemetry-cell {
     min-width: 56px;
     padding: 3px 7px;
