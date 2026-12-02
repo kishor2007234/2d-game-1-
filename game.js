@@ -11,6 +11,70 @@
   const DC = [0, 1, 0, -1];
   const OPP = [2, 3, 0, 1];
 
+  // =========================================================================
+  // REUSABLE COLLISION HELPERS (RECTANGLE & CIRCLE)
+  // =========================================================================
+  function circleRectCollide(cx, cy, cr, rx, ry, rw, rh) {
+    const closestX = Math.max(rx, Math.min(cx, rx + rw));
+    const closestY = Math.max(ry, Math.min(cy, ry + rh));
+    const dx = cx - closestX;
+    const dy = cy - closestY;
+    return dx * dx + dy * dy < cr * cr;
+  }
+
+  function resolveCircleRect(entity, rx, ry, rw, rh) {
+    const closestX = Math.max(rx, Math.min(entity.x, rx + rw));
+    const closestY = Math.max(ry, Math.min(entity.y, ry + rh));
+    const dx = entity.x - closestX;
+    const dy = entity.y - closestY;
+    const distSq = dx * dx + dy * dy;
+    if (distSq >= entity.radius * entity.radius) return false;
+
+    if (distSq > 0.0001) {
+      const dist = Math.sqrt(distSq);
+      const overlap = entity.radius - dist;
+      entity.x += (dx / dist) * overlap;
+      entity.y += (dy / dist) * overlap;
+    } else {
+      // Center is inside rect: push out along shortest axis
+      const leftPen = entity.x - rx;
+      const rightPen = rx + rw - entity.x;
+      const topPen = entity.y - ry;
+      const botPen = ry + rh - entity.y;
+      const minPen = Math.min(leftPen, rightPen, topPen, botPen);
+      if (minPen === leftPen) entity.x = rx - entity.radius;
+      else if (minPen === rightPen) entity.x = rx + rw + entity.radius;
+      else if (minPen === topPen) entity.y = ry - entity.radius;
+      else entity.y = ry + rh + entity.radius;
+    }
+    return true;
+  }
+
+  function circleCircleCollide(x1, y1, r1, x2, y2, r2) {
+    const dx = x1 - x2;
+    const dy = y1 - y2;
+    const minDist = r1 + r2;
+    return dx * dx + dy * dy < minDist * minDist;
+  }
+
+  function resolveCircleCircle(entity, ox, oy, or) {
+    const dx = entity.x - ox;
+    const dy = entity.y - oy;
+    const distSq = dx * dx + dy * dy;
+    const minDist = entity.radius + or;
+    if (distSq >= minDist * minDist) return false;
+
+    if (distSq > 0.0001) {
+      const dist = Math.sqrt(distSq);
+      const overlap = minDist - dist;
+      entity.x += (dx / dist) * overlap;
+      entity.y += (dy / dist) * overlap;
+    } else {
+      entity.x += minDist;
+    }
+    return true;
+  }
+
   const COLORS = {
     cyan: {
       core: "#e0fcff",
@@ -628,6 +692,17 @@
         moving: false
       };
       this.playerSprites = this.buildPlayerSpriteSheet();
+
+      // Interactive Plasma-Conduit Bellows Assembly connected to 3 Forge Hearths
+      this.bellowsAssembly = {
+        x: 132,
+        y: 504,
+        radius: 22,
+        state: "idle", // 'idle' | 'compressing' | 'releasing'
+        compression: 0, // 0 = expanded, 1 = compressed
+        releaseGlow: 0, // 0..1 plasma surge along hearth conduits
+        hearths: [210, 480, 750]
+      };
 
       this.bindEvents();
       this.loadLevel(0, false);
@@ -1313,15 +1388,23 @@
 
         if (e.key === "e" || e.key === "E") {
           if (this.screen === "playing") {
-            const near = this.getNearestInteractiveCell();
-            if (near) this.handleBoardClick(near.r, near.c, e.shiftKey);
+            if (this.isNearBellowsAssembly()) {
+              this.activateBellowsAssembly();
+            } else {
+              const near = this.getNearestInteractiveCell();
+              if (near) this.handleBoardClick(near.r, near.c, e.shiftKey);
+            }
           }
         } else if (e.key === " ") {
           e.preventDefault();
           if (this.screen === "title") {
             this.screen = "playing";
           } else if (this.screen === "playing") {
-            this.triggerSurge();
+            if (this.isNearBellowsAssembly()) {
+              this.activateBellowsAssembly();
+            } else {
+              this.triggerSurge();
+            }
           } else if (this.screen === "victory") {
             if (this.levelIndex < LEVELS.length - 1) {
               this.loadLevel(this.levelIndex + 1, true);
@@ -1516,6 +1599,7 @@
 
       if (this.screen === "playing") {
         this.updatePlayer(dt);
+        this.updateBellowsAssembly(dt);
       }
 
       // Stabilization charge meter
@@ -1600,6 +1684,80 @@
       if (p.x > maxX) { p.x = maxX; p.vx = 0; }
       if (p.y < minY) { p.y = minY; p.vy = 0; }
       if (p.y > maxY) { p.y = maxY; p.vy = 0; }
+
+      // Resolve collisions with Bellows Assembly (circle)
+      const ba = this.bellowsAssembly;
+      resolveCircleCircle(p, ba.x, ba.y, ba.radius);
+
+      // Resolve collisions with Forge Hearths & Relay Cabinets (rectangles)
+      for (const hx of ba.hearths) {
+        resolveCircleRect(p, hx - 28, 15, 56, 26);
+        resolveCircleRect(p, hx - 22, CANVAS_H - 46, 44, 20);
+      }
+
+      // Resolve collisions with solid block tiles on the grid
+      const { tileSize, originX, originY } = this.layout;
+      for (let r = 0; r < this.rows; r++) {
+        for (let c = 0; c < this.cols; c++) {
+          if (this.grid[r][c].type === "block") {
+            const rx = originX + c * tileSize + 4;
+            const ry = originY + r * tileSize + 4;
+            const rw = tileSize - 8;
+            resolveCircleRect(p, rx, ry, rw, rw);
+          }
+        }
+      }
+    }
+
+    isNearBellowsAssembly() {
+      const p = this.player;
+      const ba = this.bellowsAssembly;
+      return circleCircleCollide(p.x, p.y, p.radius + 34, ba.x, ba.y, ba.radius);
+    }
+
+    activateBellowsAssembly() {
+      const ba = this.bellowsAssembly;
+      if (ba.state !== "idle") return;
+      ba.state = "compressing";
+      this.sfx.playBellows(true);
+    }
+
+    updateBellowsAssembly(dt) {
+      const ba = this.bellowsAssembly;
+      if (ba.state === "compressing") {
+        ba.compression = Math.min(1, ba.compression + dt * 4.5);
+        if (ba.compression >= 1) {
+          ba.state = "releasing";
+          ba.releaseGlow = 1.0;
+          this.sfx.playSurge();
+          // Spawn glowing plasma bursts at the bellows and all 3 forge hearths
+          for (const hx of ba.hearths) {
+            for (let i = 0; i < 10; i++) {
+              const ang = -Math.PI * Math.random();
+              const spd = 40 + Math.random() * 90;
+              this.particles.push({
+                x: hx + (Math.random() - 0.5) * 20,
+                y: CANVAS_H - 40,
+                vx: Math.cos(ang) * spd,
+                vy: Math.sin(ang) * spd,
+                life: 0.45 + Math.random() * 0.25,
+                maxLife: 0.7,
+                size: 2.2 + Math.random() * 2.4,
+                color: i % 2 === 0 ? "#ff9526" : "#00e5ff",
+                kind: "spark"
+              });
+            }
+          }
+        }
+      } else if (ba.state === "releasing") {
+        ba.compression = Math.max(0, ba.compression - dt * 2.4);
+        if (ba.compression <= 0) {
+          ba.state = "idle";
+        }
+      }
+      if (ba.releaseGlow > 0) {
+        ba.releaseGlow = Math.max(0, ba.releaseGlow - dt * 0.9);
+      }
     }
 
     getNearestInteractiveCell() {
@@ -1662,6 +1820,7 @@
 
       this.drawIndustrialBackdrop(ctx);
       this.drawSubstationTrench(ctx);
+      this.drawBellowsAssembly(ctx);
       this.drawSideManifolds(ctx);
       this.drawGridBoard(ctx);
       this.drawPlayer(ctx);
@@ -2631,6 +2790,99 @@
       blueAmb.addColorStop(1, "rgba(0, 229, 255, 0)");
       ctx.fillStyle = blueAmb;
       ctx.fillRect(84, 38, 260, 220);
+      ctx.restore();
+    }
+
+    drawBellowsAssembly(ctx) {
+      const ba = this.bellowsAssembly;
+      const glow = ba.releaseGlow;
+
+      ctx.save();
+      // Plasma-conduit pipes connecting Bellows Assembly to all 3 Forge Hearths
+      const pipeY = CANVAS_H - 54;
+      ctx.strokeStyle = glow > 0.05 ? "#ff9526" : "#2b3b52";
+      ctx.lineWidth = 6;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(ba.x, ba.y + 8);
+      ctx.lineTo(ba.x, pipeY);
+      ctx.lineTo(ba.hearths[ba.hearths.length - 1], pipeY);
+      ctx.stroke();
+
+      for (const hx of ba.hearths) {
+        ctx.beginPath();
+        ctx.moveTo(hx, pipeY);
+        ctx.lineTo(hx, CANVAS_H - 42);
+        ctx.stroke();
+      }
+
+      // Glowing plasma surge inside pipes when air is released
+      if (glow > 0.02) {
+        ctx.strokeStyle = `rgba(0, 229, 255, ${glow})`;
+        ctx.shadowColor = "#00e5ff";
+        ctx.shadowBlur = 14 * glow;
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.moveTo(ba.x, ba.y + 8);
+        ctx.lineTo(ba.x, pipeY);
+        ctx.lineTo(ba.hearths[ba.hearths.length - 1], pipeY);
+        ctx.stroke();
+
+        for (const hx of ba.hearths) {
+          ctx.beginPath();
+          ctx.moveTo(hx, pipeY);
+          ctx.lineTo(hx, CANVAS_H - 42);
+          ctx.stroke();
+
+          // Hearth plasma flare
+          const fg = ctx.createRadialGradient(hx, CANVAS_H - 38, 2, hx, CANVAS_H - 38, 48 * glow + 12);
+          fg.addColorStop(0, `rgba(255, 210, 120, ${0.85 * glow})`);
+          fg.addColorStop(0.5, `rgba(255, 149, 38, ${0.5 * glow})`);
+          fg.addColorStop(1, "rgba(0, 229, 255, 0)");
+          ctx.fillStyle = fg;
+          ctx.beginPath();
+          ctx.arc(hx, CANVAS_H - 38, 48 * glow + 12, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.shadowBlur = 0;
+      }
+
+      // Bellows Assembly Housing & Accordion Pleats
+      const comp = ba.compression;
+      const bH = 26 - comp * 12;
+      const bW = 28 + comp * 5;
+
+      ctx.fillStyle = "#141d29";
+      ctx.strokeStyle = glow > 0.1 ? "#00e5ff" : "#ff9526";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(ba.x, ba.y, ba.radius, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Animated accordion ribs
+      ctx.strokeStyle = glow > 0.1 ? "#9ef6ff" : "#ffbe73";
+      ctx.lineWidth = 2;
+      for (let i = -2; i <= 2; i++) {
+        const ry = ba.y + (i / 2) * (bH * 0.45);
+        ctx.beginPath();
+        ctx.moveTo(ba.x - bW * 0.42, ry);
+        ctx.lineTo(ba.x + bW * 0.42, ry);
+        ctx.stroke();
+      }
+
+      // Proximity prompt when player is near Bellows Assembly
+      if (this.screen === "playing" && this.isNearBellowsAssembly()) {
+        ctx.fillStyle = "rgba(8, 16, 26, 0.9)";
+        ctx.strokeStyle = "#ff9526";
+        ctx.lineWidth = 1.2;
+        this.roundRect(ctx, ba.x - 36, ba.y - 40, 72, 16, 3, true, true);
+        ctx.fillStyle = "#ffe0b2";
+        ctx.font = "bold 9px Consolas, monospace";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText("[E / SPACE]", ba.x, ba.y - 32);
+      }
       ctx.restore();
     }
 
