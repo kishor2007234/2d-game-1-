@@ -184,6 +184,11 @@ body {
   text-shadow: 0 0 8px rgba(255, 61, 90, 0.65);
 }
 
+.telemetry-value.status-warning {
+  color: var(--amber);
+  text-shadow: 0 0 8px rgba(255, 149, 38, 0.55);
+}
+
 /* Responsive 960x600 Viewport Frame */
 .viewport-frame {
   position: relative;

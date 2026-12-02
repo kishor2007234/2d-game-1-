@@ -120,6 +120,7 @@
       cols: 5,
       rows: 3,
       par: 8,
+      surgeInterval: 24,
       tiles: [
         { r: 0, c: 0, type: "block" },
         { r: 2, c: 0, type: "block" },
@@ -140,6 +141,7 @@
       cols: 7,
       rows: 3,
       par: 8,
+      surgeInterval: 21,
       tiles: [
         { r: 0, c: 0, type: "block" },
         { r: 2, c: 0, type: "block" },
@@ -163,6 +165,7 @@
       cols: 6,
       rows: 4,
       par: 7,
+      surgeInterval: 19,
       tiles: [
         { r: 0, c: 0, type: "block" },
         { r: 3, c: 2, type: "block" },
@@ -192,6 +195,7 @@
       cols: 6,
       rows: 4,
       par: 10,
+      surgeInterval: 17,
       tiles: [
         { r: 0, c: 0, type: "block" },
         { r: 3, c: 0, type: "block" },
@@ -215,6 +219,7 @@
       cols: 7,
       rows: 4,
       par: 10,
+      surgeInterval: 15,
       tiles: [
         { r: 0, c: 0, type: "block" },
         { r: 3, c: 0, type: "block" },
@@ -241,6 +246,7 @@
       cols: 7,
       rows: 4,
       par: 12,
+      surgeInterval: 13,
       tiles: [
         { r: 1, c: 0, type: "block" },
         { r: 2, c: 0, type: "block" },
@@ -277,6 +283,7 @@
       cols: 8,
       rows: 4,
       par: 18,
+      surgeInterval: 12,
       tiles: [
         { r: 2, c: 0, type: "block" },
         { r: 3, c: 0, type: "block" },
@@ -316,6 +323,7 @@
       cols: 8,
       rows: 5,
       par: 20,
+      surgeInterval: 11,
       tiles: [
         { r: 4, c: 0, type: "block" },
         { r: 4, c: 7, type: "block" },
@@ -360,6 +368,7 @@
       cols: 8,
       rows: 5,
       par: 16,
+      surgeInterval: 10,
       tiles: [
         { r: 0, c: 0, type: "block" },
         { r: 2, c: 0, type: "block" },
@@ -410,6 +419,7 @@
       cols: 9,
       rows: 5,
       par: 26,
+      surgeInterval: 9,
       tiles: [
         { r: 0, c: 0, type: "block" },
         { r: 1, c: 0, type: "block" },
@@ -636,6 +646,7 @@
         par: document.getElementById("hudPar"),
         cores: document.getElementById("hudCores"),
         status: document.getElementById("hudStatus"),
+        surge: document.getElementById("hudSurge"),
         btnPrev: document.getElementById("btnPrevLevel"),
         btnSectors: document.getElementById("btnSectors"),
         btnNext: document.getElementById("btnNextLevel"),
@@ -670,6 +681,9 @@
 
       this.chargeProgress = 0; // 0 -> 1 when all cores satisfied
       this.surgeTimer = 0;
+      this.nextSurgeTimer = 0;
+      this.surgeWarningTimer = 0;
+      this.surgeElapsed = 0;
       this.hoverCell = null;
       this.mousePos = { x: -1, y: -1 };
       this.buttonHover = new Map();
@@ -677,6 +691,11 @@
       this.particles = [];
       this.time = 0;
       this.lastTs = 0;
+      this.spotlightAngle = 0;
+      this.spotlightCanvas = document.createElement("canvas");
+      this.spotlightCanvas.width = CANVAS_W;
+      this.spotlightCanvas.height = CANVAS_H;
+      this.spotlightCtx = this.spotlightCanvas.getContext("2d");
 
       // Controllable 2D Player Character & Sprite Sheet
       this.keys = new Set();
@@ -706,12 +725,13 @@
         minFirePressure: 30,
         fireCost: 35,
         rechargeRate: 18,
-        hearths: [210, 480, 750]
+        hearths: [210, 480, 750],
+        energyFlow: 0
       };
       this.forgeHearths = [
-        { id: 1, x: 210, temp: 78, minTemp: 40, maxTemp: 100, coolRate: 2.4 },
-        { id: 2, x: 480, temp: 72, minTemp: 40, maxTemp: 100, coolRate: 2.8 },
-        { id: 3, x: 750, temp: 75, minTemp: 40, maxTemp: 100, coolRate: 2.6 }
+        { id: 1, x: 210, temp: 78, minTemp: 40, maxTemp: 100, pressure: 0, minPressure: 30, coolRate: 2.4 },
+        { id: 2, x: 480, temp: 72, minTemp: 40, maxTemp: 100, pressure: 0, minPressure: 30, coolRate: 2.8 },
+        { id: 3, x: 750, temp: 75, minTemp: 40, maxTemp: 100, pressure: 0, minPressure: 30, coolRate: 2.6 }
       ];
 
       this.bindEvents();
@@ -806,6 +826,10 @@
     loadLevel(index, keepScreen = true) {
       this.levelIndex = Math.max(0, Math.min(LEVELS.length - 1, index));
       const lvl = LEVELS[this.levelIndex];
+      this.nextSurgeTimer = lvl.surgeInterval;
+      this.surgeTimer = 0;
+      this.surgeWarningTimer = 0;
+      this.surgeElapsed = 0;
       this.cols = lvl.cols;
       this.rows = lvl.rows;
       this.moves = 0;
@@ -870,10 +894,14 @@
         this.bellowsAssembly.state = "idle";
         this.bellowsAssembly.compression = 0;
         this.bellowsAssembly.releaseGlow = 0;
+        this.bellowsAssembly.energyFlow = 0;
       }
       if (this.forgeHearths) {
         const starts = [78, 72, 75];
-        this.forgeHearths.forEach((h, i) => { h.temp = starts[i]; });
+        this.forgeHearths.forEach((h, i) => {
+          h.temp = starts[i];
+          h.pressure = 0;
+        });
       }
       this.simulate(false);
       this.syncHUD();
@@ -1315,6 +1343,10 @@
     }
 
     toggleManualActuator(act) {
+      if (this.surgeTimer > 0) {
+        this.sfx.playOverload();
+        return;
+      }
       this.pushHistory();
       act.expanded = !act.expanded;
       this.moves++;
@@ -1325,7 +1357,6 @@
     }
 
     triggerSurge(sourceR = null, sourceC = null) {
-      this.surgeTimer = 1.0;
       this.sfx.playSurge();
       for (let r = 0; r < this.rows; r++) {
         for (let c = 0; c < this.cols; c++) {
@@ -1338,6 +1369,38 @@
           }
         }
       }
+    }
+
+    beginVoltageSurge() {
+      this.surgeTimer = 2.2;
+      this.surgeElapsed = 0;
+      this.surgeWarningTimer = 0;
+      this.sfx.playSurge();
+      for (const hearth of this.forgeHearths) {
+        this.spawnSparks(0, 0, "#42bfff", 1);
+        this.particles[this.particles.length - 1].x = hearth.x;
+        this.particles[this.particles.length - 1].y = 26;
+      }
+    }
+
+    updateVoltageSurge(dt) {
+      if (this.surgeTimer > 0) {
+        this.surgeElapsed += dt;
+        this.surgeTimer = Math.max(0, this.surgeTimer - dt);
+        if (this.surgeTimer === 0) {
+          this.nextSurgeTimer = LEVELS[this.levelIndex].surgeInterval;
+        }
+      } else {
+        this.nextSurgeTimer = Math.max(0, this.nextSurgeTimer - dt);
+        const warningDuration = 3;
+        this.surgeWarningTimer = this.nextSurgeTimer <= warningDuration
+          ? warningDuration - this.nextSurgeTimer
+          : 0;
+        if (this.nextSurgeTimer === 0) {
+          this.beginVoltageSurge();
+        }
+      }
+      this.syncHUD();
     }
 
     bindEvents() {
@@ -1515,7 +1578,15 @@
 
       this.dom.status.className = "telemetry-value";
       this.dom.statusLamp.className = "brand-lamp";
-      if (this.sim.overloads.size > 0) {
+      if (this.surgeTimer > 0) {
+        this.dom.status.textContent = "GRID SURGE";
+        this.dom.status.classList.add("status-overload");
+        this.dom.statusLamp.classList.add("warn");
+      } else if (this.surgeWarningTimer > 0) {
+        this.dom.status.textContent = "VOLTAGE WARN";
+        this.dom.status.classList.add("status-warning");
+        this.dom.statusLamp.classList.add("warn");
+      } else if (this.sim.overloads.size > 0) {
         this.dom.status.textContent = "OVERLOAD";
         this.dom.status.classList.add("status-overload");
         this.dom.statusLamp.classList.add("warn");
@@ -1530,6 +1601,21 @@
       } else {
         this.dom.status.textContent = "ROUTING";
         this.dom.status.classList.add("status-nominal");
+      }
+      this.syncSurgeHUD();
+    }
+
+    syncSurgeHUD() {
+      const surge = this.dom.surge;
+      if (this.surgeTimer > 0) {
+        surge.textContent = `ACTIVE ${this.surgeTimer.toFixed(1)}s`;
+        surge.className = "telemetry-value status-overload";
+      } else if (this.surgeWarningTimer > 0) {
+        surge.textContent = `WARN ${Math.ceil(this.nextSurgeTimer)}s`;
+        surge.className = "telemetry-value status-warning";
+      } else {
+        surge.textContent = `NEXT ${Math.ceil(this.nextSurgeTimer)}s`;
+        surge.className = "telemetry-value status-nominal";
       }
     }
 
@@ -1617,11 +1703,9 @@
         }
       }
 
-      if (this.surgeTimer > 0) {
-        this.surgeTimer = Math.max(0, this.surgeTimer - dt * 1.4);
-      }
-
       if (this.screen === "playing") {
+        this.spotlightAngle += dt * 0.48;
+        this.updateVoltageSurge(dt);
         this.updatePlayer(dt);
         this.updateBellowsAssembly(dt);
       }
@@ -1745,8 +1829,16 @@
 
     activateBellowsAssembly() {
       const ba = this.bellowsAssembly;
+      if (this.surgeTimer > 0) {
+        this.sfx.playOverload();
+        return;
+      }
       if (ba.state !== "idle") return;
-      if (ba.airPressure < ba.minFirePressure) {
+      const requiredDelivery = this.forgeHearths.reduce(
+        (max, hearth, index) => Math.max(max, hearth.minPressure + index * 3),
+        0
+      );
+      if (ba.airPressure < Math.max(ba.minFirePressure, ba.fireCost + requiredDelivery)) {
         this.sfx.playOverload();
         return;
       }
@@ -1764,10 +1856,14 @@
         if (ba.compression >= 1) {
           ba.state = "releasing";
           ba.releaseGlow = 1.0;
+          ba.energyFlow = 0;
           this.sfx.playSurge();
-          // Increase connected forge hearth temperatures & spawn plasma bursts
-          for (const h of this.forgeHearths) {
-            h.temp = Math.min(h.maxTemp, h.temp + 32);
+          // Each manifold branch loses a small amount of pressure before delivery.
+          for (let index = 0; index < this.forgeHearths.length; index++) {
+            const h = this.forgeHearths[index];
+            const deliveredPressure = Math.max(0, ba.airPressure - index * 3);
+            h.pressure = deliveredPressure;
+            h.temp = Math.min(h.maxTemp, h.temp + Math.round(deliveredPressure * 0.48));
             for (let i = 0; i < 10; i++) {
               const ang = -Math.PI * Math.random();
               const spd = 40 + Math.random() * 90;
@@ -1793,11 +1889,13 @@
       }
       if (ba.releaseGlow > 0) {
         ba.releaseGlow = Math.max(0, ba.releaseGlow - dt * 0.9);
+        ba.energyFlow = Math.min(1, ba.energyFlow + dt * 0.9);
       }
 
       // Gradually cool forge hearths over time
       for (const h of this.forgeHearths) {
         h.temp = Math.max(0, h.temp - h.coolRate * dt);
+        h.pressure = Math.max(0, h.pressure - 7 * dt);
       }
     }
 
@@ -1866,6 +1964,10 @@
       this.drawGridBoard(ctx);
       this.drawPlayer(ctx);
       this.drawParticles(ctx);
+      if (this.screen === "playing") {
+        this.drawSpotlight(ctx);
+        if (this.surgeTimer > 0) this.drawElectricalEffects(ctx);
+      }
       this.drawBottomDirective(ctx);
 
       if (this.screen === "title") {
@@ -1877,6 +1979,101 @@
       } else if (this.screen === "victory") {
         this.drawVictoryOverlay(ctx);
       }
+    }
+
+    drawSpotlight(ctx) {
+      const mask = this.spotlightCtx;
+      const px = this.player.x;
+      const py = this.player.y;
+      const radius = 470;
+      const halfAngle = 0.62;
+      mask.setTransform(1, 0, 0, 1, 0, 0);
+      mask.clearRect(0, 0, CANVAS_W, CANVAS_H);
+      mask.globalCompositeOperation = "source-over";
+      mask.globalAlpha = 1;
+      mask.fillStyle = "rgba(2, 5, 10, 0.82)";
+      mask.fillRect(0, 0, CANVAS_W, CANVAS_H);
+      mask.globalCompositeOperation = "destination-out";
+
+      for (let layer = 0; layer < 8; layer++) {
+        const spread = 0.52 + layer * 0.07;
+        const start = this.spotlightAngle - halfAngle * spread;
+        const end = this.spotlightAngle + halfAngle * spread;
+        mask.save();
+        mask.beginPath();
+        mask.moveTo(px, py);
+        mask.arc(px, py, radius, start, end);
+        mask.closePath();
+        mask.clip();
+        const falloff = mask.createRadialGradient(px, py, 12, px, py, radius);
+        falloff.addColorStop(0, "rgba(255, 255, 255, 0.98)");
+        falloff.addColorStop(0.82, "rgba(255, 255, 255, 0.94)");
+        falloff.addColorStop(1, "rgba(255, 255, 255, 0)");
+        mask.globalAlpha = layer === 0 ? 1 : 0.22;
+        mask.fillStyle = falloff;
+        mask.fillRect(px - radius, py - radius, radius * 2, radius * 2);
+        mask.restore();
+      }
+
+      mask.globalAlpha = 1;
+      mask.globalCompositeOperation = "source-over";
+      ctx.drawImage(this.spotlightCanvas, 0, 0);
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(px, py);
+      ctx.arc(px, py, radius, this.spotlightAngle - halfAngle, this.spotlightAngle + halfAngle);
+      ctx.closePath();
+      ctx.clip();
+      const beam = ctx.createRadialGradient(px, py, 8, px, py, radius);
+      beam.addColorStop(0, "rgba(65, 190, 255, 0.055)");
+      beam.addColorStop(0.78, "rgba(65, 190, 255, 0.025)");
+      beam.addColorStop(1, "rgba(65, 190, 255, 0)");
+      ctx.fillStyle = beam;
+      ctx.fillRect(px - radius, py - radius, radius * 2, radius * 2);
+      ctx.restore();
+    }
+
+    drawElectricalEffects(ctx) {
+      const pulse = 0.035 + (Math.sin(this.surgeElapsed * 19) * 0.5 + 0.5) * 0.07;
+      ctx.fillStyle = `rgba(20, 105, 255, ${pulse})`;
+      ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+
+      const arcs = [
+        [[210, 26], [210, CANVAS_H - 46]],
+        [[480, 26], [480, CANVAS_H - 46]],
+        [[750, 26], [750, CANVAS_H - 46]],
+        [[132, 500], [480, CANVAS_H - 54]]
+      ];
+      const flicker = Math.floor(this.time * 24);
+      ctx.save();
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      for (let arcIndex = 0; arcIndex < arcs.length; arcIndex++) {
+        const [from, to] = arcs[arcIndex];
+        const dx = to[0] - from[0];
+        const dy = to[1] - from[1];
+        const segments = 9;
+        ctx.beginPath();
+        ctx.moveTo(from[0], from[1]);
+        for (let step = 1; step < segments; step++) {
+          const progress = step / segments;
+          const jitter = Math.sin((flicker + 1) * 12.9898 + arcIndex * 78.233 + step * 37.719) * 13;
+          ctx.lineTo(from[0] + dx * progress - (dy / Math.hypot(dx, dy)) * jitter,
+            from[1] + dy * progress + (dx / Math.hypot(dx, dy)) * jitter);
+        }
+        ctx.lineTo(to[0], to[1]);
+        ctx.strokeStyle = "#168aff";
+        ctx.lineWidth = 3.2;
+        ctx.shadowColor = "#168aff";
+        ctx.shadowBlur = 18;
+        ctx.stroke();
+        ctx.strokeStyle = "rgba(210, 245, 255, 0.92)";
+        ctx.lineWidth = 1;
+        ctx.shadowBlur = 6;
+        ctx.stroke();
+      }
+      ctx.restore();
     }
 
     drawIndustrialBackdrop(ctx) {
@@ -2032,6 +2229,16 @@
         ctx.fillStyle = "#ff5c74";
         ctx.fillText(
           "ALERT: CROSS-CONTAMINATION DETECTED — SEPARATE CYAN & AMBER STREAMS",
+          CANVAS_W / 2,
+          CANVAS_H - 21
+        );
+      } else if (this.surgeTimer > 0) {
+        ctx.fillStyle = "#71cfff";
+        ctx.fillText("VOLTAGE SURGE // BELLOWS OFFLINE", CANVAS_W / 2, CANVAS_H - 21);
+      } else if (this.surgeWarningTimer > 0) {
+        ctx.fillStyle = Math.sin(this.time * 12) > 0 ? "#ffb14d" : "#ffdfad";
+        ctx.fillText(
+          `VOLTAGE WARNING // SURGE IN ${Math.ceil(this.nextSurgeTimer)}s`,
           CANVAS_W / 2,
           CANVAS_H - 21
         );
@@ -2799,7 +3006,9 @@
       // Forge hearths (orange molten vents) along trench walls
       const hearthXs = [210, 480, 750];
       const pulse = Math.sin(this.time * 3.4) * 0.15 + 0.85;
-      for (const hx of hearthXs) {
+      for (let i = 0; i < hearthXs.length; i++) {
+        const hx = hearthXs[i];
+        const hearth = this.forgeHearths[i];
         // Upper electrical relay cabinet
         ctx.fillStyle = "#16202e";
         ctx.strokeStyle = "#31455f";
@@ -2809,6 +3018,12 @@
         ctx.fillRect(hx - 18, 21, 6, 4);
         ctx.fillStyle = "#ff9526";
         ctx.fillRect(hx + 10, 21, 6, 4);
+        if (hearth.pressure > 0) {
+          ctx.fillStyle = "#9eefff";
+          ctx.font = "bold 8px Consolas, monospace";
+          ctx.textAlign = "center";
+          ctx.fillText(`P${Math.round(hearth.pressure)}`, hx, 49);
+        }
 
         // Lower forge hearth glow
         const fg = ctx.createRadialGradient(hx, CANVAS_H - 36, 2, hx, CANVAS_H - 36, 56);
@@ -2883,6 +3098,42 @@
           ctx.fillStyle = fg;
           ctx.beginPath();
           ctx.arc(hx, CANVAS_H - 38, 48 * glow + 12, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        for (let index = 0; index < ba.hearths.length; index++) {
+          const hx = ba.hearths[index];
+          const points = [
+            [ba.x, ba.y + 8],
+            [ba.x, pipeY],
+            [hx, pipeY],
+            [hx, CANVAS_H - 42]
+          ];
+          const totalLength = points.slice(1).reduce((sum, point, i) =>
+            sum + Math.hypot(point[0] - points[i][0], point[1] - points[i][1]), 0);
+          const progress = Math.min(1, ba.energyFlow + index * 0.025);
+          const distance = totalLength * progress;
+          let travelled = 0;
+          let position = points[points.length - 1];
+          for (let i = 1; i < points.length; i++) {
+            const segmentLength = Math.hypot(
+              points[i][0] - points[i - 1][0],
+              points[i][1] - points[i - 1][1]
+            );
+            if (travelled + segmentLength >= distance) {
+              const along = segmentLength ? (distance - travelled) / segmentLength : 0;
+              position = [
+                points[i - 1][0] + (points[i][0] - points[i - 1][0]) * along,
+                points[i - 1][1] + (points[i][1] - points[i - 1][1]) * along
+              ];
+              break;
+            }
+            travelled += segmentLength;
+          }
+          ctx.fillStyle = "#e9fdff";
+          ctx.shadowColor = "#00e5ff";
+          ctx.shadowBlur = 12;
+          ctx.beginPath();
+          ctx.arc(position[0], position[1], 3.5, 0, Math.PI * 2);
           ctx.fill();
         }
         ctx.shadowBlur = 0;
@@ -3185,7 +3436,7 @@
       ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
 
       const pw = 760;
-      const ph = 440;
+      const ph = 490;
       const px = (CANVAS_W - pw) / 2;
       const py = (CANVAS_H - ph) / 2;
 
@@ -3265,7 +3516,7 @@
       ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
 
       const pw = 700;
-      const ph = 440;
+      const ph = 490;
       const px = (CANVAS_W - pw) / 2;
       const py = (CANVAS_H - ph) / 2;
 
@@ -3280,12 +3531,13 @@
       ctx.fillText("OPERATOR MANUAL // PLASMA-CONDUIT BELLOWS", CANVAS_W / 2, py + 38);
 
       const items = [
-        ["ROTATABLE CONDUITS", "Left-click to rotate 90° CW (Right-click for CCW). Bolted tiles are locked."],
-        ["PRESSURE DECAY", "Each emitter outputs P# bars. Pressure drops by 1 PSI per conduit tile."],
+        ["ROTATABLE CONDUITS", "Left-click rotates CW; right-click rotates CCW. Fixed tiles are locked."],
+        ["PRESSURE DECAY", "Pressure drops along pipes; each hearth branch receives a distinct delivered PSI."],
         ["INLINE BELLOWS (+P)", "Animated bellows compressor pipes boost passing plasma back up to full pressure."],
         ["MANUAL BELLOWS (PUMP)", "Click to expand/retract its accordion arm, pushing a sliding conduit carriage."],
         ["PNEUMATIC BELLOWS (AUTO)", "Automatically inflates when energized by plasma, shifting its carriage along the rail."],
-        ["OVERPASS & OVERLOAD", "Cross-bridges keep streams isolated. Mixing Cyan & Amber elsewhere causes Overload!"]
+        ["OVERPASS & SURGES", "Cross-bridges isolate streams. Watch the voltage warning; surges briefly disable pumps."],
+        ["ROTATING SPOTLIGHT", "The moving cone reveals the playfield; objects outside its beam are darkened."]
       ];
 
       ctx.textAlign = "left";
