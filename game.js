@@ -1,0 +1,2639 @@
+(() => {
+  "use strict";
+
+  // =========================================================================
+  // CONSTANTS & DIRECTIONS
+  // =========================================================================
+  const CANVAS_W = 960;
+  const CANVAS_H = 600;
+  const DIR = { N: 0, E: 1, S: 2, W: 3 };
+  const DR = [-1, 0, 1, 0];
+  const DC = [0, 1, 0, -1];
+  const OPP = [2, 3, 0, 1];
+
+  const COLORS = {
+    cyan: {
+      core: "#e0fcff",
+      glow: "#00e5ff",
+      mid: "#009ec2",
+      dark: "#083a4a",
+      rgba: "0, 229, 255"
+    },
+    amber: {
+      core: "#fff0d6",
+      glow: "#ff9526",
+      mid: "#c96200",
+      dark: "#472506",
+      rgba: "255, 149, 38"
+    },
+    overload: {
+      core: "#ffd6df",
+      glow: "#ff3d5a",
+      rgba: "255, 61, 90"
+    },
+    success: {
+      glow: "#2cff9e",
+      rgba: "44, 255, 158"
+    }
+  };
+
+  // Base open ports for rotatable conduit types (rot = 0)
+  const BASE_PORTS = {
+    straight: [DIR.N, DIR.S],
+    booster: [DIR.N, DIR.S],
+    elbow: [DIR.N, DIR.E],
+    tee: [DIR.W, DIR.N, DIR.E]
+  };
+
+  // =========================================================================
+  // 10 HANDCRAFTED SECTORS
+  // =========================================================================
+  const LEVELS = [
+    {
+      id: 1,
+      name: "COLD START",
+      subtitle: "Click conduits to rotate and route Cyan plasma into the Core.",
+      cols: 5,
+      rows: 3,
+      par: 8,
+      tiles: [
+        { r: 0, c: 0, type: "block" },
+        { r: 2, c: 0, type: "block" },
+        { r: 2, c: 4, type: "block" },
+        { r: 1, c: 0, type: "emitter", color: "cyan", dirs: [DIR.E], pressure: 6 },
+        { r: 1, c: 1, type: "straight", rot: 0 },
+        { r: 1, c: 2, type: "elbow", rot: 1 },
+        { r: 0, c: 2, type: "elbow", rot: 0 },
+        { r: 0, c: 3, type: "elbow", rot: 0 },
+        { r: 1, c: 3, type: "elbow", rot: 3 },
+        { r: 1, c: 4, type: "core", color: "cyan", dirs: [DIR.W], reqPressure: 1 }
+      ]
+    },
+    {
+      id: 2,
+      name: "PRESSURE DROP",
+      subtitle: "Plasma loses 1 PSI per tile. Align the Inline Bellows to re-pressurize.",
+      cols: 7,
+      rows: 3,
+      par: 8,
+      tiles: [
+        { r: 0, c: 0, type: "block" },
+        { r: 2, c: 0, type: "block" },
+        { r: 1, c: 3, type: "block" },
+        { r: 2, c: 6, type: "block" },
+        { r: 1, c: 0, type: "emitter", color: "cyan", dirs: [DIR.E], pressure: 4 },
+        { r: 1, c: 1, type: "straight", rot: 0 },
+        { r: 1, c: 2, type: "elbow", rot: 2 },
+        { r: 0, c: 2, type: "elbow", rot: 0 },
+        { r: 0, c: 3, type: "booster", rot: 0, boostTo: 5 },
+        { r: 0, c: 4, type: "elbow", rot: 1 },
+        { r: 1, c: 4, type: "elbow", rot: 3 },
+        { r: 1, c: 5, type: "straight", rot: 0 },
+        { r: 1, c: 6, type: "core", color: "cyan", dirs: [DIR.W], reqPressure: 2 }
+      ]
+    },
+    {
+      id: 3,
+      name: "PISTON BRIDGE",
+      subtitle: "Click the Manual Bellows Actuator to push the sliding conduit into alignment.",
+      cols: 6,
+      rows: 4,
+      par: 7,
+      tiles: [
+        { r: 0, c: 0, type: "block" },
+        { r: 3, c: 2, type: "block" },
+        { r: 3, c: 5, type: "block" },
+        { r: 1, c: 0, type: "emitter", color: "amber", dirs: [DIR.E], pressure: 7 },
+        { r: 1, c: 1, type: "straight", rot: 0 },
+        { r: 1, c: 2, type: "elbow", rot: 1 },
+        {
+          r: 2,
+          c: 0,
+          type: "actuator",
+          mode: "manual",
+          dir: DIR.E,
+          expanded: false,
+          carriage: { type: "straight", rot: 1, fixed: true }
+        },
+        { r: 2, c: 3, type: "elbow", rot: 1 },
+        { r: 1, c: 3, type: "elbow", rot: 0 },
+        { r: 1, c: 4, type: "straight", rot: 0 },
+        { r: 1, c: 5, type: "core", color: "amber", dirs: [DIR.W], reqPressure: 1 }
+      ]
+    },
+    {
+      id: 4,
+      name: "DUAL MANIFOLD",
+      subtitle: "Split the stream with a T-junction to energize both Cores simultaneously.",
+      cols: 6,
+      rows: 4,
+      par: 10,
+      tiles: [
+        { r: 0, c: 0, type: "block" },
+        { r: 3, c: 0, type: "block" },
+        { r: 1, c: 4, type: "block" },
+        { r: 1, c: 0, type: "emitter", color: "cyan", dirs: [DIR.E], pressure: 5 },
+        { r: 1, c: 1, type: "straight", rot: 0 },
+        { r: 1, c: 2, type: "tee", rot: 0 },
+        { r: 0, c: 2, type: "elbow", rot: 3 },
+        { r: 0, c: 3, type: "booster", rot: 0, boostTo: 5 },
+        { r: 0, c: 4, type: "straight", rot: 0 },
+        { r: 0, c: 5, type: "core", color: "cyan", dirs: [DIR.W], reqPressure: 3 },
+        { r: 2, c: 2, type: "elbow", rot: 2 },
+        { r: 2, c: 3, type: "elbow", rot: 0 },
+        { r: 3, c: 3, type: "core", color: "cyan", dirs: [DIR.N], reqPressure: 1 }
+      ]
+    },
+    {
+      id: 5,
+      name: "OVERPASS CROSSING",
+      subtitle: "Route Cyan & Amber across the insulated Overpass without mixing streams.",
+      cols: 7,
+      rows: 4,
+      par: 10,
+      tiles: [
+        { r: 0, c: 0, type: "block" },
+        { r: 3, c: 0, type: "block" },
+        { r: 3, c: 6, type: "block" },
+        { r: 1, c: 0, type: "emitter", color: "cyan", dirs: [DIR.E], pressure: 8 },
+        { r: 1, c: 1, type: "elbow", rot: 0 },
+        { r: 0, c: 1, type: "elbow", rot: 2 },
+        { r: 0, c: 2, type: "elbow", rot: 0 },
+        { r: 1, c: 2, type: "elbow", rot: 1 },
+        { r: 0, c: 3, type: "emitter", color: "amber", dirs: [DIR.S], pressure: 6 },
+        { r: 1, c: 3, type: "cross", fixed: true },
+        { r: 2, c: 3, type: "straight", rot: 1 },
+        { r: 3, c: 3, type: "core", color: "amber", dirs: [DIR.N], reqPressure: 2 },
+        { r: 1, c: 4, type: "tee", rot: 1 },
+        { r: 1, c: 5, type: "elbow", rot: 1 },
+        { r: 2, c: 4, type: "elbow", rot: 2 },
+        { r: 2, c: 5, type: "core", color: "cyan", dirs: [DIR.W], reqPressure: 1 }
+      ]
+    },
+    {
+      id: 6,
+      name: "PNEUMATIC CHAIN",
+      subtitle: "Feed Cyan plasma into the Pneumatic Bellows to automatically bridge the Amber rail.",
+      cols: 7,
+      rows: 4,
+      par: 12,
+      tiles: [
+        { r: 1, c: 0, type: "block" },
+        { r: 2, c: 0, type: "block" },
+        { r: 0, c: 6, type: "block" },
+        { r: 0, c: 0, type: "emitter", color: "cyan", dirs: [DIR.E], pressure: 6 },
+        { r: 0, c: 1, type: "tee", rot: 0 },
+        { r: 0, c: 2, type: "straight", rot: 0 },
+        { r: 0, c: 3, type: "straight", rot: 0 },
+        { r: 0, c: 4, type: "core", color: "cyan", dirs: [DIR.W], reqPressure: 2 },
+        {
+          r: 1,
+          c: 1,
+          type: "actuator",
+          mode: "pneumatic",
+          dir: DIR.S,
+          portDirs: [DIR.N],
+          expanded: false,
+          carriage: { type: "straight", rot: 1, fixed: true }
+        },
+        { r: 3, c: 0, type: "emitter", color: "amber", dirs: [DIR.E], pressure: 6 },
+        { r: 3, c: 2, type: "elbow", rot: 1 },
+        { r: 2, c: 2, type: "elbow", rot: 0 },
+        { r: 2, c: 3, type: "booster", rot: 0, boostTo: 5 },
+        { r: 2, c: 4, type: "elbow", rot: 0 },
+        { r: 3, c: 4, type: "elbow", rot: 3 },
+        { r: 3, c: 5, type: "straight", rot: 0 },
+        { r: 3, c: 6, type: "core", color: "amber", dirs: [DIR.W], reqPressure: 2 }
+      ]
+    },
+    {
+      id: 7,
+      name: "BELLOWS RELAY",
+      subtitle: "Deploy the mobile Booster Carriage with the Manual Bellows, then thread the Overpass.",
+      cols: 8,
+      rows: 4,
+      par: 18,
+      tiles: [
+        { r: 2, c: 0, type: "block" },
+        { r: 3, c: 0, type: "block" },
+        { r: 3, c: 7, type: "block" },
+        { r: 0, c: 0, type: "emitter", color: "cyan", dirs: [DIR.E], pressure: 7 },
+        { r: 0, c: 1, type: "straight", rot: 0 },
+        { r: 0, c: 2, type: "straight", rot: 0 },
+        { r: 0, c: 3, type: "straight", rot: 0 },
+        { r: 0, c: 4, type: "elbow", rot: 0 },
+        { r: 1, c: 4, type: "cross", fixed: true },
+        { r: 2, c: 4, type: "straight", rot: 1 },
+        { r: 3, c: 4, type: "core", color: "cyan", dirs: [DIR.N], reqPressure: 1 },
+        { r: 1, c: 0, type: "emitter", color: "amber", dirs: [DIR.E], pressure: 5 },
+        { r: 1, c: 1, type: "elbow", rot: 0 },
+        { r: 2, c: 1, type: "elbow", rot: 1 },
+        { r: 2, c: 2, type: "elbow", rot: 1 },
+        { r: 1, c: 2, type: "elbow", rot: 2 },
+        {
+          r: 3,
+          c: 3,
+          type: "actuator",
+          mode: "manual",
+          dir: DIR.N,
+          expanded: false,
+          carriage: { type: "booster", rot: 1, boostTo: 6, fixed: true }
+        },
+        { r: 1, c: 5, type: "elbow", rot: 0 },
+        { r: 2, c: 5, type: "elbow", rot: 2 },
+        { r: 2, c: 6, type: "straight", rot: 0 },
+        { r: 2, c: 7, type: "core", color: "amber", dirs: [DIR.W], reqPressure: 2 }
+      ]
+    },
+    {
+      id: 8,
+      name: "COUNTER-PRESSURE",
+      subtitle: "Drive the Pneumatic Elbow into place while sustaining high-pressure Amber delivery.",
+      cols: 8,
+      rows: 5,
+      par: 20,
+      tiles: [
+        { r: 4, c: 0, type: "block" },
+        { r: 4, c: 7, type: "block" },
+        { r: 0, c: 0, type: "emitter", color: "cyan", dirs: [DIR.E], pressure: 6 },
+        { r: 0, c: 1, type: "straight", rot: 0 },
+        { r: 0, c: 2, type: "tee", rot: 0 },
+        { r: 0, c: 3, type: "booster", rot: 0, boostTo: 6 },
+        { r: 0, c: 4, type: "elbow", rot: 0 },
+        { r: 1, c: 4, type: "straight", rot: 1 },
+        { r: 2, c: 4, type: "cross", fixed: true },
+        { r: 3, c: 4, type: "elbow", rot: 2 },
+        { r: 3, c: 5, type: "straight", rot: 0 },
+        { r: 3, c: 6, type: "core", color: "cyan", dirs: [DIR.W], reqPressure: 1 },
+        { r: 1, c: 2, type: "elbow", rot: 1 },
+        { r: 1, c: 1, type: "straight", rot: 0 },
+        { r: 1, c: 0, type: "elbow", rot: 2 },
+        { r: 2, c: 0, type: "elbow", rot: 2 },
+        {
+          r: 2,
+          c: 1,
+          type: "actuator",
+          mode: "pneumatic",
+          dir: DIR.E,
+          portDirs: [DIR.W],
+          expanded: false,
+          carriage: { type: "elbow", rot: 1, fixed: true }
+        },
+        { r: 3, c: 0, type: "emitter", color: "amber", dirs: [DIR.E], pressure: 7 },
+        { r: 3, c: 1, type: "straight", rot: 0 },
+        { r: 3, c: 2, type: "straight", rot: 0 },
+        { r: 3, c: 3, type: "elbow", rot: 1 },
+        { r: 2, c: 5, type: "booster", rot: 0, boostTo: 6 },
+        { r: 2, c: 6, type: "elbow", rot: 1 },
+        { r: 1, c: 6, type: "elbow", rot: 2 },
+        { r: 1, c: 7, type: "core", color: "amber", dirs: [DIR.W], reqPressure: 4 }
+      ]
+    },
+    {
+      id: 9,
+      name: "CASCADE LOCK",
+      subtitle: "Sequence Manual and Pneumatic Bellows to unlock both manifold lines.",
+      cols: 8,
+      rows: 5,
+      par: 16,
+      tiles: [
+        { r: 0, c: 0, type: "block" },
+        { r: 2, c: 0, type: "block" },
+        { r: 3, c: 0, type: "block" },
+        { r: 1, c: 0, type: "emitter", color: "cyan", dirs: [DIR.E], pressure: 6 },
+        {
+          r: 3,
+          c: 1,
+          type: "actuator",
+          mode: "manual",
+          dir: DIR.N,
+          expanded: false,
+          carriage: { type: "straight", rot: 1, fixed: true }
+        },
+        { r: 1, c: 2, type: "tee", rot: 0 },
+        { r: 1, c: 3, type: "straight", rot: 0 },
+        { r: 1, c: 4, type: "booster", rot: 0, boostTo: 6 },
+        { r: 1, c: 5, type: "straight", rot: 0 },
+        { r: 1, c: 6, type: "cross", fixed: true },
+        { r: 1, c: 7, type: "core", color: "cyan", dirs: [DIR.W], reqPressure: 3 },
+        { r: 2, c: 2, type: "elbow", rot: 1 },
+        { r: 2, c: 3, type: "straight", rot: 0 },
+        {
+          r: 2,
+          c: 4,
+          type: "actuator",
+          mode: "pneumatic",
+          dir: DIR.E,
+          portDirs: [DIR.W],
+          expanded: false,
+          carriage: { type: "straight", rot: 0, fixed: true }
+        },
+        { r: 4, c: 0, type: "emitter", color: "amber", dirs: [DIR.E], pressure: 7 },
+        { r: 4, c: 1, type: "straight", rot: 0 },
+        { r: 4, c: 2, type: "straight", rot: 0 },
+        { r: 4, c: 3, type: "straight", rot: 0 },
+        { r: 4, c: 4, type: "booster", rot: 0, boostTo: 6 },
+        { r: 4, c: 5, type: "elbow", rot: 1 },
+        { r: 3, c: 5, type: "elbow", rot: 2 },
+        { r: 3, c: 6, type: "elbow", rot: 1 },
+        { r: 0, c: 6, type: "core", color: "amber", dirs: [DIR.S], reqPressure: 1 }
+      ]
+    },
+    {
+      id: 10,
+      name: "REACTOR APEX",
+      subtitle: "Stabilize all three Reactor Cores across dual Overpasses and cascading Bellows.",
+      cols: 9,
+      rows: 5,
+      par: 26,
+      tiles: [
+        { r: 0, c: 0, type: "block" },
+        { r: 1, c: 0, type: "block" },
+        { r: 4, c: 0, type: "block" },
+        { r: 4, c: 8, type: "block" },
+        { r: 2, c: 0, type: "emitter", color: "cyan", dirs: [DIR.E], pressure: 6 },
+        { r: 2, c: 1, type: "tee", rot: 1 },
+        { r: 1, c: 1, type: "elbow", rot: 2 },
+        { r: 1, c: 2, type: "tee", rot: 2 },
+        { r: 0, c: 2, type: "elbow", rot: 3 },
+        { r: 0, c: 3, type: "booster", rot: 0, boostTo: 6 },
+        { r: 0, c: 4, type: "straight", rot: 0 },
+        { r: 0, c: 5, type: "straight", rot: 0 },
+        { r: 0, c: 6, type: "core", color: "cyan", dirs: [DIR.W], reqPressure: 4 },
+        { r: 1, c: 3, type: "straight", rot: 0 },
+        {
+          r: 1,
+          c: 4,
+          type: "actuator",
+          mode: "pneumatic",
+          dir: DIR.S,
+          portDirs: [DIR.W],
+          expanded: false,
+          carriage: { type: "booster", rot: 1, boostTo: 6, fixed: true }
+        },
+        { r: 3, c: 1, type: "cross", fixed: true },
+        { r: 4, c: 1, type: "elbow", rot: 2 },
+        { r: 4, c: 2, type: "booster", rot: 0, boostTo: 6 },
+        { r: 4, c: 3, type: "straight", rot: 0 },
+        { r: 4, c: 4, type: "straight", rot: 0 },
+        { r: 4, c: 5, type: "straight", rot: 0 },
+        { r: 4, c: 6, type: "straight", rot: 0 },
+        { r: 4, c: 7, type: "core", color: "cyan", dirs: [DIR.W], reqPressure: 1 },
+        { r: 3, c: 0, type: "emitter", color: "amber", dirs: [DIR.E], pressure: 6 },
+        { r: 3, c: 2, type: "straight", rot: 0 },
+        { r: 3, c: 3, type: "straight", rot: 0 },
+        { r: 3, c: 5, type: "straight", rot: 0 },
+        { r: 3, c: 6, type: "elbow", rot: 1 },
+        { r: 2, c: 6, type: "elbow", rot: 2 },
+        { r: 2, c: 7, type: "elbow", rot: 1 },
+        {
+          r: 1,
+          c: 5,
+          type: "actuator",
+          mode: "manual",
+          dir: DIR.E,
+          expanded: false,
+          carriage: { type: "straight", rot: 0, fixed: true }
+        },
+        { r: 0, c: 7, type: "core", color: "amber", dirs: [DIR.S], reqPressure: 1 }
+      ]
+    }
+  ];
+
+  // =========================================================================
+  // PROCEDURAL INDUSTRIAL SOUND SYNTHESIZER
+  // =========================================================================
+  class SoundFX {
+    constructor() {
+      this.ctx = null;
+      this.enabled = true;
+    }
+
+    ensure() {
+      if (!this.enabled) return null;
+      if (!this.ctx) {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return null;
+        this.ctx = new AudioCtx();
+      }
+      if (this.ctx.state === "suspended") {
+        this.ctx.resume().catch(() => {});
+      }
+      return this.ctx;
+    }
+
+    playRotate() {
+      const ctx = this.ensure();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(320, now);
+      osc.frequency.exponentialRampToValueAtTime(140, now + 0.055);
+      gain.gain.setValueAtTime(0.11, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.065);
+    }
+
+    playBellows(expanding) {
+      const ctx = this.ensure();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+
+      // Pneumatic air hiss via filtered noise
+      const len = Math.floor(ctx.sampleRate * 0.16);
+      const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) {
+        data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (len * 0.45));
+      }
+      const noise = ctx.createBufferSource();
+      noise.buffer = buf;
+
+      const filter = ctx.createBiquadFilter();
+      filter.type = "bandpass";
+      filter.frequency.setValueAtTime(expanding ? 900 : 1400, now);
+      filter.frequency.exponentialRampToValueAtTime(expanding ? 1600 : 650, now + 0.15);
+      filter.Q.value = 1.6;
+
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.14, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+      noise.connect(filter).connect(gain).connect(ctx.destination);
+      noise.start(now);
+
+      // Mechanical clunk
+      const osc = ctx.createOscillator();
+      const thump = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(expanding ? 130 : 165, now);
+      osc.frequency.exponentialRampToValueAtTime(52, now + 0.09);
+      thump.gain.setValueAtTime(0.14, now);
+      thump.gain.exponentialRampToValueAtTime(0.001, now + 0.095);
+      osc.connect(thump).connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.1);
+    }
+
+    playSurge() {
+      const ctx = this.ensure();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "sawtooth";
+      osc.frequency.setValueAtTime(95, now);
+      osc.frequency.exponentialRampToValueAtTime(240, now + 0.12);
+      osc.frequency.exponentialRampToValueAtTime(75, now + 0.28);
+
+      const lp = ctx.createBiquadFilter();
+      lp.type = "lowpass";
+      lp.frequency.setValueAtTime(700, now);
+
+      gain.gain.setValueAtTime(0.09, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.29);
+      osc.connect(lp).connect(gain).connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.3);
+    }
+
+    playCoreLock() {
+      const ctx = this.ensure();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(523.25, now);
+      osc.frequency.exponentialRampToValueAtTime(783.99, now + 0.11);
+      gain.gain.setValueAtTime(0.11, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.24);
+    }
+
+    playOverload() {
+      const ctx = this.ensure();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "sawtooth";
+      osc.frequency.setValueAtTime(110, now);
+      osc.frequency.setValueAtTime(88, now + 0.06);
+      osc.frequency.setValueAtTime(118, now + 0.12);
+      gain.gain.setValueAtTime(0.09, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.23);
+    }
+
+    playVictory() {
+      const ctx = this.ensure();
+      if (!ctx) return;
+      const notes = [392.0, 493.88, 587.33, 783.99];
+      const now = ctx.currentTime;
+      notes.forEach((freq, idx) => {
+        const t = now + idx * 0.085;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = "triangle";
+        osc.frequency.setValueAtTime(freq, t);
+        gain.gain.setValueAtTime(0.001, t);
+        gain.gain.linearRampToValueAtTime(0.12, t + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.001, t + 0.36);
+        osc.connect(gain).connect(ctx.destination);
+        osc.start(t);
+        osc.stop(t + 0.38);
+      });
+    }
+  }
+
+  // =========================================================================
+  // GAME ENGINE
+  // =========================================================================
+  class PlasmaConduitGame {
+    constructor() {
+      this.canvas = document.getElementById("gameCanvas");
+      this.ctx = this.canvas.getContext("2d");
+      this.sfx = new SoundFX();
+
+      // DOM Telemetry & Buttons
+      this.dom = {
+        statusLamp: document.getElementById("statusLamp"),
+        sector: document.getElementById("hudSector"),
+        levelName: document.getElementById("hudLevelName"),
+        moves: document.getElementById("hudMoves"),
+        par: document.getElementById("hudPar"),
+        cores: document.getElementById("hudCores"),
+        status: document.getElementById("hudStatus"),
+        btnPrev: document.getElementById("btnPrevLevel"),
+        btnSectors: document.getElementById("btnSectors"),
+        btnNext: document.getElementById("btnNextLevel"),
+        btnUndo: document.getElementById("btnUndo"),
+        btnReset: document.getElementById("btnReset"),
+        btnAudio: document.getElementById("btnAudio"),
+        btnHelp: document.getElementById("btnHelp")
+      };
+
+      // Progress persistence
+      this.progress = this.loadProgress();
+
+      // UI / Screen State: 'title' | 'playing' | 'sectors' | 'manual' | 'victory'
+      this.screen = "title";
+      this.levelIndex = 0;
+      this.moves = 0;
+      this.history = [];
+      this.grid = [];
+      this.actuators = [];
+      this.layout = { tileSize: 84, originX: 100, originY: 60, cols: 5, rows: 3 };
+
+      // Simulation output
+      this.sim = {
+        channels: new Map(), // key `${r},${c},${ch}` -> { color, pressure, inDirs: Set, outDirs: Set }
+        overloads: new Set(), // `${r},${c}`
+        coreStates: [],
+        poweredCores: 0,
+        totalCores: 0,
+        allSatisfied: false,
+        maxPressure: 0
+      };
+
+      this.chargeProgress = 0; // 0 -> 1 when all cores satisfied
+      this.surgeTimer = 0;
+      this.hoverCell = null;
+      this.uiButtons = []; // interactive regions drawn on canvas overlays
+      this.particles = [];
+      this.time = 0;
+      this.lastTs = 0;
+
+      this.bindEvents();
+      this.loadLevel(0, false);
+      requestAnimationFrame((ts) => this.loop(ts));
+    }
+
+    loadProgress() {
+      try {
+        const raw = localStorage.getItem("pcb_progress_v1");
+        if (raw) return JSON.parse(raw);
+      } catch (_) {}
+      return { completed: {} };
+    }
+
+    saveProgress() {
+      try {
+        localStorage.setItem("pcb_progress_v1", JSON.stringify(this.progress));
+      } catch (_) {}
+    }
+
+    // -----------------------------------------------------------------------
+    // LEVEL LOADING & LAYOUT
+    // -----------------------------------------------------------------------
+    loadLevel(index, keepScreen = true) {
+      this.levelIndex = Math.max(0, Math.min(LEVELS.length - 1, index));
+      const lvl = LEVELS[this.levelIndex];
+      this.cols = lvl.cols;
+      this.rows = lvl.rows;
+      this.moves = 0;
+      this.history = [];
+      this.chargeProgress = 0;
+      this.particles = [];
+      this.actuators = [];
+
+      // Create empty base grid
+      this.grid = Array.from({ length: this.rows }, (_, r) =>
+        Array.from({ length: this.cols }, (__, c) => ({
+          r,
+          c,
+          type: "empty",
+          rot: 0,
+          visualRot: 0,
+          fixed: false
+        }))
+      );
+
+      for (const spec of lvl.tiles) {
+        const cell = {
+          r: spec.r,
+          c: spec.c,
+          type: spec.type,
+          rot: spec.rot || 0,
+          visualRot: (spec.rot || 0) * (Math.PI / 2),
+          fixed: Boolean(spec.fixed),
+          color: spec.color || "cyan",
+          dirs: spec.dirs ? [...spec.dirs] : [DIR.N, DIR.E, DIR.S, DIR.W],
+          pressure: spec.pressure || 6,
+          boostTo: spec.boostTo || 6,
+          reqPressure: spec.reqPressure || 1,
+          mode: spec.mode || "manual",
+          dir: spec.dir ?? DIR.E,
+          portDirs: spec.portDirs ? [...spec.portDirs] : [OPP[spec.dir ?? DIR.E]],
+          expanded: Boolean(spec.expanded),
+          animExpand: spec.expanded ? 1 : 0,
+          carriage: spec.carriage
+            ? {
+                ...spec.carriage,
+                visualRot: (spec.carriage.rot || 0) * (Math.PI / 2)
+              }
+            : null
+        };
+        this.grid[spec.r][spec.c] = cell;
+        if (cell.type === "actuator") {
+          this.actuators.push(cell);
+        }
+      }
+
+      this.computeLayout();
+      this.simulate(false);
+      this.syncHUD();
+      if (keepScreen && this.screen === "victory") {
+        this.screen = "playing";
+      }
+    }
+
+    computeLayout() {
+      // Playfield region inside 960x600 canvas (leaving room for side gauges + top/bottom chassis)
+      const padX = 96;
+      const topPad = 48;
+      const bottomPad = 48;
+      const availW = CANVAS_W - padX * 2;
+      const availH = CANVAS_H - topPad - bottomPad;
+      const tileSize = Math.floor(Math.min(availW / this.cols, availH / this.rows, 108));
+      const boardW = tileSize * this.cols;
+      const boardH = tileSize * this.rows;
+      const originX = Math.floor((CANVAS_W - boardW) / 2);
+      const originY = Math.floor(topPad + (availH - boardH) / 2);
+      this.layout = { tileSize, originX, originY, boardW, boardH };
+    }
+
+    // -----------------------------------------------------------------------
+    // SNAPSHOT / UNDO
+    // -----------------------------------------------------------------------
+    snapshot() {
+      const rots = [];
+      for (let r = 0; r < this.rows; r++) {
+        for (let c = 0; c < this.cols; c++) {
+          const t = this.grid[r][c];
+          rots.push({
+            r,
+            c,
+            rot: t.rot,
+            expanded: t.expanded,
+            carriageRot: t.carriage ? t.carriage.rot : 0
+          });
+        }
+      }
+      return { moves: this.moves, rots };
+    }
+
+    pushHistory() {
+      this.history.push(this.snapshot());
+      if (this.history.length > 80) this.history.shift();
+    }
+
+    undo() {
+      if (this.screen !== "playing" || this.history.length === 0) return;
+      const prev = this.history.pop();
+      this.moves = prev.moves;
+      for (const item of prev.rots) {
+        const t = this.grid[item.r][item.c];
+        t.rot = item.rot;
+        if (t.type === "actuator") {
+          t.expanded = item.expanded;
+          if (t.carriage) t.carriage.rot = item.carriageRot;
+        }
+      }
+      this.sfx.playRotate();
+      this.simulate(true);
+      this.syncHUD();
+    }
+
+    // -----------------------------------------------------------------------
+    // EFFECTIVE TILE AT (r, c) CONSIDERING BELLOWS ACTUATORS
+    // -----------------------------------------------------------------------
+    getRailSlotInfo(r, c) {
+      for (const act of this.actuators) {
+        const dr = DR[act.dir];
+        const dc = DC[act.dir];
+        const retR = act.r + dr;
+        const retC = act.c + dc;
+        const extR = act.r + 2 * dr;
+        const extC = act.c + 2 * dc;
+
+        if (r === retR && c === retC) {
+          if (!act.expanded) {
+            return { role: "carriage", actuator: act, tile: act.carriage };
+          }
+          return { role: "arm", actuator: act, tile: null };
+        }
+        if (r === extR && c === extC) {
+          if (act.expanded) {
+            return { role: "carriage", actuator: act, tile: act.carriage };
+          }
+          return { role: "rail_empty", actuator: act, tile: null };
+        }
+      }
+      return null;
+    }
+
+    getEffectiveTile(r, c) {
+      if (r < 0 || r >= this.rows || c < 0 || c >= this.cols) return null;
+      const rail = this.getRailSlotInfo(r, c);
+      if (rail) {
+        if (rail.role === "carriage" && rail.tile) {
+          return { ...rail.tile, r, c, _actuator: rail.actuator };
+        }
+        if (rail.role === "arm") {
+          return { type: "arm", r, c, _actuator: rail.actuator };
+        }
+        return { type: "rail_empty", r, c, _actuator: rail.actuator };
+      }
+      return this.grid[r][c];
+    }
+
+    getPortsForTile(tile) {
+      if (!tile) return [];
+      if (tile.type === "emitter" || tile.type === "core") {
+        return tile.dirs;
+      }
+      if (tile.type === "actuator") {
+        return tile.mode === "pneumatic" ? tile.portDirs : [];
+      }
+      const base = BASE_PORTS[tile.type];
+      if (!base) return [];
+      return base.map((d) => (d + (tile.rot || 0)) % 4);
+    }
+
+    // Returns channel id (0 or 1 for cross; 0 otherwise) if tile accepts direction `inDir`
+    getChannelForDir(tile, dir) {
+      if (!tile) return -1;
+      if (tile.type === "cross") {
+        return dir === DIR.N || dir === DIR.S ? 0 : 1;
+      }
+      const ports = this.getPortsForTile(tile);
+      return ports.includes(dir) ? 0 : -1;
+    }
+
+    getExitDirsForChannel(tile, ch) {
+      if (!tile) return [];
+      if (tile.type === "cross") {
+        return ch === 0 ? [DIR.N, DIR.S] : [DIR.E, DIR.W];
+      }
+      return this.getPortsForTile(tile);
+    }
+
+    // -----------------------------------------------------------------------
+    // PLASMA FLOW & PNEUMATIC BELLOWS SIMULATION
+    // -----------------------------------------------------------------------
+    runFlowPass() {
+      const channels = new Map();
+      const overloads = new Set();
+      const queue = [];
+
+      const getState = (r, c, ch) => {
+        const key = `${r},${c},${ch}`;
+        if (!channels.has(key)) {
+          channels.set(key, {
+            r,
+            c,
+            ch,
+            color: null,
+            pressure: 0,
+            overload: false,
+            inDirs: new Set(),
+            outDirs: new Set()
+          });
+        }
+        return channels.get(key);
+      };
+
+      // Seed all Emitters
+      for (let r = 0; r < this.rows; r++) {
+        for (let c = 0; c < this.cols; c++) {
+          const tile = this.getEffectiveTile(r, c);
+          if (tile && tile.type === "emitter") {
+            const st = getState(r, c, 0);
+            st.color = tile.color;
+            st.pressure = tile.pressure;
+            for (const d of tile.dirs) {
+              st.outDirs.add(d);
+              queue.push({ r, c, ch: 0, outDir: d, color: tile.color, pressure: tile.pressure });
+            }
+          }
+        }
+      }
+
+      // Propagate BFS with max-pressure relaxation & color-mix overload detection
+      let head = 0;
+      let safety = 0;
+      while (head < queue.length && safety < 2500) {
+        safety++;
+        const item = queue[head++];
+        const nr = item.r + DR[item.outDir];
+        const nc = item.c + DC[item.outDir];
+        const inDir = OPP[item.outDir];
+        const nTile = this.getEffectiveTile(nr, nc);
+        if (!nTile) continue;
+
+        const ch = this.getChannelForDir(nTile, inDir);
+        if (ch < 0) continue;
+
+        const st = getState(nr, nc, ch);
+        st.inDirs.add(inDir);
+
+        // Check color collision
+        if (st.color && st.color !== item.color) {
+          st.overload = true;
+          overloads.add(`${nr},${nc}`);
+          continue;
+        }
+        if (st.overload) continue;
+
+        const receivedP = item.pressure;
+        if (receivedP <= 0) continue;
+
+        const improved = !st.color || receivedP > st.pressure;
+        st.color = item.color;
+        if (receivedP > st.pressure) {
+          st.pressure = receivedP;
+        }
+
+        if (!improved) continue;
+
+        // Cores and pneumatic actuators consume without forwarding
+        if (nTile.type === "core" || nTile.type === "actuator" || nTile.type === "emitter") {
+          continue;
+        }
+
+        const outPressure = nTile.type === "booster" ? nTile.boostTo : st.pressure - 1;
+        if (outPressure <= 0) continue;
+
+        const exits = this.getExitDirsForChannel(nTile, ch);
+        for (const ex of exits) {
+          if (ex === inDir) continue;
+          st.outDirs.add(ex);
+          queue.push({
+            r: nr,
+            c: nc,
+            ch,
+            outDir: ex,
+            color: item.color,
+            pressure: outPressure
+          });
+        }
+      }
+
+      // If any overload occurred, clear power downstream of overloaded component?
+      // Better: mark entire connected color-mixed component as overloaded so player immediately sees the arc!
+      if (overloads.size > 0) {
+        // Propagate overload across connected powered tiles
+        const oQueue = [];
+        for (const key of overloads) {
+          const [rr, cc] = key.split(",").map(Number);
+          for (let ch = 0; ch <= 1; ch++) {
+            const st = channels.get(`${rr},${cc},${ch}`);
+            if (st && st.overload) oQueue.push(st);
+          }
+        }
+        const visited = new Set(oQueue.map((s) => `${s.r},${s.c},${s.ch}`));
+        while (oQueue.length > 0) {
+          const cur = oQueue.shift();
+          const curTile = this.getEffectiveTile(cur.r, cur.c);
+          if (!curTile) continue;
+          const dirs = this.getExitDirsForChannel(curTile, cur.ch);
+          for (const d of dirs) {
+            const nr = cur.r + DR[d];
+            const nc = cur.c + DC[d];
+            const nt = this.getEffectiveTile(nr, nc);
+            if (!nt) continue;
+            const nch = this.getChannelForDir(nt, OPP[d]);
+            if (nch < 0) continue;
+            const nst = channels.get(`${nr},${nc},${nch}`);
+            if (!nst || !nst.color) continue;
+            nst.overload = true;
+            overloads.add(`${nr},${nc}`);
+            const k = `${nr},${nc},${nch}`;
+            if (!visited.has(k)) {
+              visited.add(k);
+              oQueue.push(nst);
+            }
+          }
+        }
+      }
+
+      return { channels, overloads };
+    }
+
+    simulate(emitSounds = true) {
+      const prevCores = this.sim.poweredCores;
+      const prevOverload = this.sim.overloads.size > 0;
+
+      // Fixed-point loop for pneumatic bellows actuators
+      let result = null;
+      for (let pass = 0; pass < 5; pass++) {
+        result = this.runFlowPass();
+        let changed = false;
+        for (const act of this.actuators) {
+          if (act.mode !== "pneumatic") continue;
+          const st = result.channels.get(`${act.r},${act.c},0`);
+          const shouldExpand = Boolean(st && st.color && !st.overload && st.pressure >= 1);
+          if (act.expanded !== shouldExpand) {
+            act.expanded = shouldExpand;
+            changed = true;
+            if (emitSounds) {
+              this.sfx.playBellows(shouldExpand);
+              this.spawnSteam(act.r, act.c, act.dir);
+            }
+          }
+        }
+        if (!changed) break;
+      }
+
+      // Evaluate cores
+      const coreStates = [];
+      let poweredCores = 0;
+      let maxPressure = 0;
+
+      for (const st of result.channels.values()) {
+        if (!st.overload && st.pressure > maxPressure) {
+          maxPressure = st.pressure;
+        }
+      }
+
+      for (let r = 0; r < this.rows; r++) {
+        for (let c = 0; c < this.cols; c++) {
+          const tile = this.grid[r][c];
+          if (tile.type === "core") {
+            const st = result.channels.get(`${r},${c},0`);
+            const active = Boolean(
+              st &&
+                !st.overload &&
+                st.color === tile.color &&
+                st.pressure >= tile.reqPressure
+            );
+            const wrongColor = Boolean(st && !st.overload && st.color && st.color !== tile.color);
+            const lowPressure = Boolean(
+              st && !st.overload && st.color === tile.color && st.pressure < tile.reqPressure
+            );
+            if (active) poweredCores++;
+            coreStates.push({
+              r,
+              c,
+              color: tile.color,
+              reqPressure: tile.reqPressure,
+              received: st ? st.pressure : 0,
+              active,
+              wrongColor,
+              lowPressure,
+              overload: Boolean(st && st.overload)
+            });
+          }
+        }
+      }
+
+      const allSatisfied =
+        coreStates.length > 0 &&
+        poweredCores === coreStates.length &&
+        result.overloads.size === 0;
+
+      this.sim = {
+        channels: result.channels,
+        overloads: result.overloads,
+        coreStates,
+        poweredCores,
+        totalCores: coreStates.length,
+        allSatisfied,
+        maxPressure
+      };
+
+      if (emitSounds) {
+        if (result.overloads.size > 0 && !prevOverload) {
+          this.sfx.playOverload();
+        } else if (poweredCores > prevCores && poweredCores > 0) {
+          this.sfx.playCoreLock();
+        }
+      }
+    }
+
+    // -----------------------------------------------------------------------
+    // INTERACTION
+    // -----------------------------------------------------------------------
+    canvasPoint(clientX, clientY) {
+      const rect = this.canvas.getBoundingClientRect();
+      return {
+        x: ((clientX - rect.left) / rect.width) * CANVAS_W,
+        y: ((clientY - rect.top) / rect.height) * CANVAS_H
+      };
+    }
+
+    cellFromPoint(px, py) {
+      const { tileSize, originX, originY } = this.layout;
+      const c = Math.floor((px - originX) / tileSize);
+      const r = Math.floor((py - originY) / tileSize);
+      if (r < 0 || r >= this.rows || c < 0 || c >= this.cols) return null;
+      return { r, c };
+    }
+
+    handleBoardClick(r, c, ccw = false) {
+      if (this.screen !== "playing") return;
+
+      const rail = this.getRailSlotInfo(r, c);
+      if (rail) {
+        if (rail.role === "carriage" && rail.tile) {
+          const ct = rail.tile;
+          if (!ct.fixed && BASE_PORTS[ct.type]) {
+            this.pushHistory();
+            ct.rot = (ct.rot + (ccw ? 3 : 1)) % 4;
+            this.moves++;
+            this.sfx.playRotate();
+            this.spawnSparks(r, c, "#7ad7ff", 7);
+            this.simulate(true);
+            this.syncHUD();
+            return;
+          }
+        }
+        // Clicking arm or carriage of a manual actuator toggles the actuator!
+        if (rail.actuator && rail.actuator.mode === "manual") {
+          this.toggleManualActuator(rail.actuator);
+        }
+        return;
+      }
+
+      const tile = this.grid[r][c];
+      if (!tile) return;
+
+      if (tile.type === "actuator" && tile.mode === "manual") {
+        this.toggleManualActuator(tile);
+        return;
+      }
+
+      if (tile.type === "emitter") {
+        this.triggerSurge(r, c);
+        return;
+      }
+
+      if (tile.fixed || !BASE_PORTS[tile.type]) return;
+
+      this.pushHistory();
+      tile.rot = (tile.rot + (ccw ? 3 : 1)) % 4;
+      this.moves++;
+      this.sfx.playRotate();
+      this.spawnSparks(r, c, "#8be8ff", 6);
+      this.simulate(true);
+      this.syncHUD();
+    }
+
+    toggleManualActuator(act) {
+      this.pushHistory();
+      act.expanded = !act.expanded;
+      this.moves++;
+      this.sfx.playBellows(act.expanded);
+      this.spawnSteam(act.r, act.c, act.dir);
+      this.simulate(true);
+      this.syncHUD();
+    }
+
+    triggerSurge(sourceR = null, sourceC = null) {
+      this.surgeTimer = 1.0;
+      this.sfx.playSurge();
+      for (let r = 0; r < this.rows; r++) {
+        for (let c = 0; c < this.cols; c++) {
+          const t = this.grid[r][c];
+          if (
+            (t.type === "emitter" && (sourceR === null || (r === sourceR && c === sourceC))) ||
+            t.type === "booster"
+          ) {
+            this.spawnSparks(r, c, t.color === "amber" ? "#ffb057" : "#4cf0ff", 10);
+          }
+        }
+      }
+    }
+
+    bindEvents() {
+      this.canvas.addEventListener("mousemove", (e) => {
+        const pt = this.canvasPoint(e.clientX, e.clientY);
+        if (this.screen === "playing") {
+          this.hoverCell = this.cellFromPoint(pt.x, pt.y);
+          this.canvas.style.cursor = this.hoverCell ? "pointer" : "default";
+        } else {
+          this.hoverCell = null;
+          const overBtn = this.uiButtons.some(
+            (b) => pt.x >= b.x && pt.x <= b.x + b.w && pt.y >= b.y && pt.y <= b.y + b.h
+          );
+          this.canvas.style.cursor = overBtn ? "pointer" : "default";
+        }
+      });
+
+      this.canvas.addEventListener("mouseleave", () => {
+        this.hoverCell = null;
+      });
+
+      this.canvas.addEventListener("click", (e) => {
+        const pt = this.canvasPoint(e.clientX, e.clientY);
+        if (this.screen !== "playing") {
+          for (const b of this.uiButtons) {
+            if (pt.x >= b.x && pt.x <= b.x + b.w && pt.y >= b.y && pt.y <= b.y + b.h) {
+              b.onClick();
+              return;
+            }
+          }
+          return;
+        }
+        const cell = this.cellFromPoint(pt.x, pt.y);
+        if (cell) {
+          this.handleBoardClick(cell.r, cell.c, e.shiftKey);
+        }
+      });
+
+      this.canvas.addEventListener("contextmenu", (e) => {
+        e.preventDefault();
+        if (this.screen !== "playing") return;
+        const pt = this.canvasPoint(e.clientX, e.clientY);
+        const cell = this.cellFromPoint(pt.x, pt.y);
+        if (cell) {
+          this.handleBoardClick(cell.r, cell.c, true);
+        }
+      });
+
+      window.addEventListener("keydown", (e) => {
+        if (e.key === " ") {
+          e.preventDefault();
+          if (this.screen === "title") {
+            this.screen = "playing";
+          } else if (this.screen === "playing") {
+            this.triggerSurge();
+          } else if (this.screen === "victory") {
+            if (this.levelIndex < LEVELS.length - 1) {
+              this.loadLevel(this.levelIndex + 1, true);
+              this.screen = "playing";
+            } else {
+              this.screen = "sectors";
+            }
+          }
+        } else if (e.key === "r" || e.key === "R") {
+          if (this.screen === "playing" || this.screen === "victory") {
+            this.loadLevel(this.levelIndex, true);
+            this.screen = "playing";
+          }
+        } else if (e.key === "z" || e.key === "Z") {
+          this.undo();
+        } else if (e.key === "m" || e.key === "M") {
+          this.toggleAudio();
+        } else if (e.key === "h" || e.key === "H") {
+          this.screen = this.screen === "manual" ? "playing" : "manual";
+        } else if (e.key === "[") {
+          if (this.levelIndex > 0) {
+            this.loadLevel(this.levelIndex - 1, true);
+            this.screen = "playing";
+          }
+        } else if (e.key === "]") {
+          if (this.levelIndex < LEVELS.length - 1) {
+            this.loadLevel(this.levelIndex + 1, true);
+            this.screen = "playing";
+          }
+        } else if (e.key === "Escape") {
+          if (this.screen === "sectors" || this.screen === "manual") {
+            this.screen = "playing";
+          }
+        }
+      });
+
+      this.dom.btnPrev.addEventListener("click", () => {
+        if (this.levelIndex > 0) {
+          this.loadLevel(this.levelIndex - 1, true);
+          this.screen = "playing";
+        }
+      });
+
+      this.dom.btnNext.addEventListener("click", () => {
+        if (this.levelIndex < LEVELS.length - 1) {
+          this.loadLevel(this.levelIndex + 1, true);
+          this.screen = "playing";
+        }
+      });
+
+      this.dom.btnSectors.addEventListener("click", () => {
+        this.screen = this.screen === "sectors" ? "playing" : "sectors";
+      });
+
+      this.dom.btnUndo.addEventListener("click", () => this.undo());
+      this.dom.btnReset.addEventListener("click", () => {
+        this.loadLevel(this.levelIndex, true);
+        this.screen = "playing";
+      });
+      this.dom.btnAudio.addEventListener("click", () => this.toggleAudio());
+      this.dom.btnHelp.addEventListener("click", () => {
+        this.screen = this.screen === "manual" ? "playing" : "manual";
+      });
+    }
+
+    toggleAudio() {
+      this.sfx.enabled = !this.sfx.enabled;
+      const led = this.dom.btnAudio.querySelector(".btn-led");
+      if (this.sfx.enabled) {
+        this.dom.btnAudio.innerHTML = `<span class="btn-led active"></span>AUDIO: ON`;
+      } else {
+        this.dom.btnAudio.innerHTML = `<span class="btn-led"></span>AUDIO: OFF`;
+      }
+      if (led) void led;
+    }
+
+    syncHUD() {
+      const lvl = LEVELS[this.levelIndex];
+      this.dom.sector.textContent = String(lvl.id).padStart(2, "0");
+      this.dom.levelName.textContent = lvl.name;
+      this.dom.moves.textContent = String(this.moves);
+      this.dom.par.textContent = String(lvl.par);
+      this.dom.cores.textContent = `${this.sim.poweredCores} / ${this.sim.totalCores}`;
+
+      this.dom.btnPrev.disabled = this.levelIndex === 0;
+      this.dom.btnNext.disabled = this.levelIndex === LEVELS.length - 1;
+      this.dom.btnUndo.disabled = this.history.length === 0 || this.screen !== "playing";
+
+      this.dom.status.className = "telemetry-value";
+      this.dom.statusLamp.className = "brand-lamp";
+      if (this.sim.overloads.size > 0) {
+        this.dom.status.textContent = "OVERLOAD";
+        this.dom.status.classList.add("status-overload");
+        this.dom.statusLamp.classList.add("warn");
+      } else if (this.sim.allSatisfied) {
+        this.dom.status.textContent = this.screen === "victory" ? "STABILIZED" : "CHARGING";
+        this.dom.status.classList.add("status-charging");
+        this.dom.statusLamp.classList.add("ready");
+      } else {
+        this.dom.status.textContent = "ROUTING";
+        this.dom.status.classList.add("status-nominal");
+      }
+    }
+
+    // -----------------------------------------------------------------------
+    // PARTICLES
+    // -----------------------------------------------------------------------
+    spawnSparks(r, c, color, count = 8) {
+      const { tileSize, originX, originY } = this.layout;
+      const cx = originX + (c + 0.5) * tileSize;
+      const cy = originY + (r + 0.5) * tileSize;
+      for (let i = 0; i < count; i++) {
+        const ang = Math.random() * Math.PI * 2;
+        const spd = 45 + Math.random() * 115;
+        this.particles.push({
+          x: cx,
+          y: cy,
+          vx: Math.cos(ang) * spd,
+          vy: Math.sin(ang) * spd,
+          life: 0.35 + Math.random() * 0.25,
+          maxLife: 0.6,
+          size: 1.8 + Math.random() * 2.2,
+          color,
+          kind: "spark"
+        });
+      }
+    }
+
+    spawnSteam(r, c, dir) {
+      const { tileSize, originX, originY } = this.layout;
+      const cx = originX + (c + 0.5 + DC[dir] * 0.45) * tileSize;
+      const cy = originY + (r + 0.5 + DR[dir] * 0.45) * tileSize;
+      for (let i = 0; i < 10; i++) {
+        const ang = Math.random() * Math.PI * 2;
+        const spd = 18 + Math.random() * 52;
+        this.particles.push({
+          x: cx + (Math.random() - 0.5) * 14,
+          y: cy + (Math.random() - 0.5) * 14,
+          vx: Math.cos(ang) * spd,
+          vy: Math.sin(ang) * spd - 15,
+          life: 0.45 + Math.random() * 0.3,
+          maxLife: 0.75,
+          size: 4 + Math.random() * 6,
+          color: "#a8c6df",
+          kind: "steam"
+        });
+      }
+    }
+
+    // -----------------------------------------------------------------------
+    // MAIN UPDATE & RENDER LOOP
+    // -----------------------------------------------------------------------
+    loop(ts) {
+      const dt = Math.min(0.05, (ts - (this.lastTs || ts)) / 1000);
+      this.lastTs = ts;
+      this.time += dt;
+
+      this.update(dt);
+      this.render();
+
+      requestAnimationFrame((nextTs) => this.loop(nextTs));
+    }
+
+    update(dt) {
+      // Smooth tile rotation & bellows expansion animations
+      for (let r = 0; r < this.rows; r++) {
+        for (let c = 0; c < this.cols; c++) {
+          const t = this.grid[r][c];
+          const targetAngle = (t.rot || 0) * (Math.PI / 2);
+          let diff = targetAngle - t.visualRot;
+          while (diff > Math.PI) diff -= Math.PI * 2;
+          while (diff < -Math.PI) diff += Math.PI * 2;
+          t.visualRot += diff * Math.min(1, dt * 18);
+
+          if (t.type === "actuator") {
+            const targetExp = t.expanded ? 1 : 0;
+            t.animExpand += (targetExp - t.animExpand) * Math.min(1, dt * 13);
+            if (t.carriage) {
+              const cTarget = (t.carriage.rot || 0) * (Math.PI / 2);
+              let cDiff = cTarget - t.carriage.visualRot;
+              while (cDiff > Math.PI) cDiff -= Math.PI * 2;
+              while (cDiff < -Math.PI) cDiff += Math.PI * 2;
+              t.carriage.visualRot += cDiff * Math.min(1, dt * 18);
+            }
+          }
+        }
+      }
+
+      if (this.surgeTimer > 0) {
+        this.surgeTimer = Math.max(0, this.surgeTimer - dt * 1.4);
+      }
+
+      // Stabilization charge meter
+      if (this.screen === "playing") {
+        if (this.sim.allSatisfied) {
+          this.chargeProgress = Math.min(1, this.chargeProgress + dt * 1.45);
+          if (this.chargeProgress >= 1) {
+            this.onSectorVictory();
+          }
+        } else {
+          this.chargeProgress = Math.max(0, this.chargeProgress - dt * 2.4);
+        }
+      }
+
+      // Particles
+      for (let i = this.particles.length - 1; i >= 0; i--) {
+        const p = this.particles[i];
+        p.life -= dt;
+        if (p.life <= 0) {
+          this.particles.splice(i, 1);
+          continue;
+        }
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.vx *= 0.96;
+        p.vy *= 0.96;
+      }
+    }
+
+    onSectorVictory() {
+      const lvl = LEVELS[this.levelIndex];
+      const stars = this.moves <= lvl.par ? 3 : this.moves <= lvl.par + 4 ? 2 : 1;
+      const prev = this.progress.completed[lvl.id];
+      this.progress.completed[lvl.id] = {
+        bestMoves: prev ? Math.min(prev.bestMoves, this.moves) : this.moves,
+        stars: prev ? Math.max(prev.stars, stars) : stars
+      };
+      this.saveProgress();
+      this.sfx.playVictory();
+      for (const cs of this.sim.coreStates) {
+        this.spawnSparks(
+          cs.r,
+          cs.c,
+          cs.color === "amber" ? "#ffb057" : "#2cff9e",
+          18
+        );
+      }
+      this.screen = "victory";
+      this.syncHUD();
+    }
+
+    // -----------------------------------------------------------------------
+    // RENDERING
+    // -----------------------------------------------------------------------
+    render() {
+      const ctx = this.ctx;
+      ctx.clearRect(0, 0, CANVAS_W, CANVAS_H);
+      this.uiButtons = [];
+
+      this.drawIndustrialBackdrop(ctx);
+      this.drawSideManifolds(ctx);
+      this.drawGridBoard(ctx);
+      this.drawParticles(ctx);
+      this.drawBottomDirective(ctx);
+
+      if (this.screen === "title") {
+        this.drawTitleOverlay(ctx);
+      } else if (this.screen === "sectors") {
+        this.drawSectorsOverlay(ctx);
+      } else if (this.screen === "manual") {
+        this.drawManualOverlay(ctx);
+      } else if (this.screen === "victory") {
+        this.drawVictoryOverlay(ctx);
+      }
+    }
+
+    drawIndustrialBackdrop(ctx) {
+      // Deep metallic gradient
+      const bg = ctx.createLinearGradient(0, 0, 0, CANVAS_H);
+      bg.addColorStop(0, "#0b1017");
+      bg.addColorStop(0.5, "#0d141d");
+      bg.addColorStop(1, "#070a0f");
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+
+      // Subtle blueprint micro-grid
+      ctx.strokeStyle = "rgba(0, 229, 255, 0.035)";
+      ctx.lineWidth = 1;
+      for (let x = 24; x < CANVAS_W; x += 24) {
+        ctx.beginPath();
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, CANVAS_H);
+        ctx.stroke();
+      }
+      for (let y = 24; y < CANVAS_H; y += 24) {
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(CANVAS_W, y);
+        ctx.stroke();
+      }
+
+      // Outer industrial recessed bulkhead frame
+      ctx.strokeStyle = "#1d293a";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(10, 10, CANVAS_W - 20, CANVAS_H - 20);
+
+      // Hazard corner accent bars
+      ctx.fillStyle = "rgba(255, 149, 38, 0.22)";
+      ctx.fillRect(14, 14, 52, 4);
+      ctx.fillRect(CANVAS_W - 66, 14, 52, 4);
+      ctx.fillRect(14, CANVAS_H - 18, 52, 4);
+      ctx.fillRect(CANVAS_W - 66, CANVAS_H - 18, 52, 4);
+    }
+
+    drawSideManifolds(ctx) {
+      // Left Gauge: Peak Pressure & Surge Indicator
+      const lx = 20;
+      const ly = 54;
+      const lw = 56;
+      const lh = 492;
+
+      ctx.fillStyle = "#0a1017";
+      ctx.strokeStyle = "#233246";
+      ctx.lineWidth = 1.5;
+      this.roundRect(ctx, lx, ly, lw, lh, 6, true, true);
+
+      ctx.fillStyle = "#6c829e";
+      ctx.font = "bold 9px Consolas, monospace";
+      ctx.textAlign = "center";
+      ctx.fillText("PSI", lx + lw / 2, ly + 18);
+      ctx.fillText("OUTPUT", lx + lw / 2, ly + 29);
+
+      const maxBars = 8;
+      const barAreaTop = ly + 42;
+      const barAreaH = lh - 84;
+      const segGap = 6;
+      const segH = (barAreaH - segGap * (maxBars - 1)) / maxBars;
+
+      for (let i = 0; i < maxBars; i++) {
+        const level = maxBars - i;
+        const sy = barAreaTop + i * (segH + segGap);
+        const lit = level <= this.sim.maxPressure || (this.surgeTimer > 0 && level <= 8);
+        ctx.fillStyle = lit
+          ? level >= 6
+            ? "#00e5ff"
+            : level >= 3
+              ? "#00a6c7"
+              : "#ff9526"
+          : "#151f2d";
+        if (lit) {
+          ctx.shadowColor = level >= 3 ? "#00e5ff" : "#ff9526";
+          ctx.shadowBlur = 8;
+        }
+        this.roundRect(ctx, lx + 12, sy, lw - 24, segH, 3, true, false);
+        ctx.shadowBlur = 0;
+      }
+
+      ctx.fillStyle = this.sim.maxPressure > 0 ? "#b8f4ff" : "#51637a";
+      ctx.font = "bold 12px Consolas, monospace";
+      ctx.fillText(`P${this.sim.maxPressure}`, lx + lw / 2, ly + lh - 16);
+
+      // Right Gauge: Core Stabilization Progress
+      const rx = CANVAS_W - 76;
+      const ry = 54;
+      ctx.fillStyle = "#0a1017";
+      ctx.strokeStyle = "#233246";
+      ctx.lineWidth = 1.5;
+      this.roundRect(ctx, rx, ry, lw, lh, 6, true, true);
+
+      ctx.fillStyle = "#6c829e";
+      ctx.font = "bold 9px Consolas, monospace";
+      ctx.fillText("REACTOR", rx + lw / 2, ry + 18);
+      ctx.fillText("SYNC", rx + lw / 2, ry + 29);
+
+      const meterX = rx + 18;
+      const meterW = lw - 36;
+      const meterY = ry + 42;
+      const meterH = lh - 84;
+
+      ctx.fillStyle = "#121a26";
+      this.roundRect(ctx, meterX, meterY, meterW, meterH, 4, true, false);
+
+      const fillPct =
+        this.sim.totalCores > 0
+          ? Math.max(
+              this.chargeProgress,
+              (this.sim.poweredCores / this.sim.totalCores) * 0.65
+            )
+          : 0;
+      if (fillPct > 0) {
+        const fh = meterH * Math.min(1, fillPct);
+        const fy = meterY + meterH - fh;
+        const grad = ctx.createLinearGradient(0, fy, 0, meterY + meterH);
+        if (this.sim.allSatisfied) {
+          grad.addColorStop(0, "#7affc6");
+          grad.addColorStop(1, "#00c87a");
+          ctx.shadowColor = "#2cff9e";
+          ctx.shadowBlur = 14;
+        } else {
+          grad.addColorStop(0, "#00e5ff");
+          grad.addColorStop(1, "#005b7a");
+        }
+        ctx.fillStyle = grad;
+        this.roundRect(ctx, meterX + 2, fy + 2, meterW - 4, Math.max(4, fh - 4), 3, true, false);
+        ctx.shadowBlur = 0;
+      }
+
+      ctx.fillStyle = this.sim.allSatisfied ? "#2cff9e" : "#8ba2be";
+      ctx.font = "bold 11px Consolas, monospace";
+      ctx.fillText(
+        `${Math.round(Math.min(100, fillPct * 100))}%`,
+        rx + lw / 2,
+        ry + lh - 16
+      );
+    }
+
+    drawBottomDirective(ctx) {
+      const lvl = LEVELS[this.levelIndex];
+      ctx.fillStyle = "#0b111a";
+      ctx.strokeStyle = "#1d293a";
+      ctx.lineWidth = 1;
+      this.roundRect(ctx, 90, CANVAS_H - 36, CANVAS_W - 180, 22, 4, true, true);
+
+      ctx.textAlign = "center";
+      ctx.font = "11px Consolas, monospace";
+      if (this.sim.overloads.size > 0) {
+        ctx.fillStyle = "#ff5c74";
+        ctx.fillText(
+          "ALERT: CROSS-CONTAMINATION DETECTED — SEPARATE CYAN & AMBER STREAMS",
+          CANVAS_W / 2,
+          CANVAS_H - 21
+        );
+      } else {
+        ctx.fillStyle = "#8aa4c4";
+        ctx.fillText(lvl.subtitle.toUpperCase(), CANVAS_W / 2, CANVAS_H - 21);
+      }
+    }
+
+    drawGridBoard(ctx) {
+      const { tileSize, originX, originY, boardW, boardH } = this.layout;
+
+      // Chassis plate under grid
+      ctx.fillStyle = "#0e151f";
+      ctx.strokeStyle = "#27374d";
+      ctx.lineWidth = 2;
+      this.roundRect(ctx, originX - 10, originY - 10, boardW + 20, boardH + 20, 8, true, true);
+
+      // Draw each cell floor & grid lines
+      for (let r = 0; r < this.rows; r++) {
+        for (let c = 0; c < this.cols; c++) {
+          const x = originX + c * tileSize;
+          const y = originY + r * tileSize;
+          ctx.fillStyle = (r + c) % 2 === 0 ? "#0a1018" : "#0c121b";
+          ctx.fillRect(x + 1, y + 1, tileSize - 2, tileSize - 2);
+          ctx.strokeStyle = "#172231";
+          ctx.lineWidth = 1;
+          ctx.strokeRect(x + 0.5, y + 0.5, tileSize - 1, tileSize - 1);
+        }
+      }
+
+      // Draw rails for all actuators first (underneath carriages & bellows arms)
+      for (const act of this.actuators) {
+        this.drawActuatorRail(ctx, act);
+      }
+
+      // Draw base tiles (excluding rail slots occupied by arms/carriages)
+      for (let r = 0; r < this.rows; r++) {
+        for (let c = 0; c < this.cols; c++) {
+          const rail = this.getRailSlotInfo(r, c);
+          if (rail) continue;
+          const tile = this.grid[r][c];
+          if (tile.type === "empty") continue;
+          this.drawTile(ctx, tile, r, c);
+        }
+      }
+
+      // Draw animated bellows arms & sliding carriages smoothly interpolated
+      for (const act of this.actuators) {
+        this.drawActuatorPistonAndCarriage(ctx, act);
+      }
+
+      // Hover highlight
+      if (this.hoverCell && this.screen === "playing") {
+        const { r, c } = this.hoverCell;
+        const x = originX + c * tileSize;
+        const y = originY + r * tileSize;
+        const eff = this.getEffectiveTile(r, c);
+        const interactive =
+          eff &&
+          ((!eff.fixed && BASE_PORTS[eff.type]) ||
+            (eff.type === "actuator" && eff.mode === "manual") ||
+            eff.type === "emitter" ||
+            (eff._actuator && eff._actuator.mode === "manual"));
+
+        if (interactive) {
+          ctx.strokeStyle = "rgba(0, 229, 255, 0.65)";
+          ctx.lineWidth = 2;
+          ctx.strokeRect(x + 3, y + 3, tileSize - 6, tileSize - 6);
+        }
+      }
+    }
+
+    drawActuatorRail(ctx, act) {
+      const { tileSize, originX, originY } = this.layout;
+      const dr = DR[act.dir];
+      const dc = DC[act.dir];
+      const x1 = originX + (act.c + 0.5 + dc * 0.45) * tileSize;
+      const y1 = originY + (act.r + 0.5 + dr * 0.45) * tileSize;
+      const x2 = originX + (act.c + 0.5 + dc * 2.35) * tileSize;
+      const y2 = originY + (act.r + 0.5 + dr * 2.35) * tileSize;
+
+      ctx.save();
+      // Recessed rail channel
+      ctx.strokeStyle = "#192434";
+      ctx.lineWidth = tileSize * 0.34;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+
+      // Twin steel guide rails
+      const perpX = -dr * tileSize * 0.12;
+      const perpY = dc * tileSize * 0.12;
+      ctx.strokeStyle = "#3f536e";
+      ctx.lineWidth = 2.5;
+      for (const s of [-1, 1]) {
+        ctx.beginPath();
+        ctx.moveTo(x1 + perpX * s, y1 + perpY * s);
+        ctx.lineTo(x2 + perpX * s, y2 + perpY * s);
+        ctx.stroke();
+      }
+
+      // Rail end bumper
+      const bx = originX + (act.c + 0.5 + dc * 2.42) * tileSize;
+      const by = originY + (act.r + 0.5 + dr * 2.42) * tileSize;
+      ctx.strokeStyle = "#ff9526";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(bx - perpX * 1.4, by - perpY * 1.4);
+      ctx.lineTo(bx + perpX * 1.4, by + perpY * 1.4);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    drawActuatorPistonAndCarriage(ctx, act) {
+      const { tileSize, originX, originY } = this.layout;
+      const dr = DR[act.dir];
+      const dc = DC[act.dir];
+
+      // Interpolated carriage center
+      const dist = 1 + act.animExpand;
+      const cx = originX + (act.c + 0.5 + dc * dist) * tileSize;
+      const cy = originY + (act.r + 0.5 + dr * dist) * tileSize;
+
+      // Base anchor edge at actuator face
+      const ax = originX + (act.c + 0.5 + dc * 0.38) * tileSize;
+      const ay = originY + (act.r + 0.5 + dr * 0.38) * tileSize;
+      const tx = cx - dc * tileSize * 0.38;
+      const ty = cy - dr * tileSize * 0.38;
+
+      // Draw Accordion Bellows Pleats between (ax, ay) and (tx, ty)
+      const len = Math.hypot(tx - ax, ty - ay);
+      if (len > 2) {
+        ctx.save();
+        const ang = Math.atan2(ty - ay, tx - ax);
+        ctx.translate(ax, ay);
+        ctx.rotate(ang);
+
+        const ribs = 6;
+        const step = len / ribs;
+        const halfH = tileSize * 0.2;
+        const innerH = tileSize * 0.11;
+
+        const st = this.sim.channels.get(`${act.r},${act.c},0`);
+        const lit = act.mode === "pneumatic" ? Boolean(st && st.color && !st.overload) : act.expanded;
+        const glowCol =
+          act.mode === "pneumatic"
+            ? st && st.color === "amber"
+              ? "#ff9526"
+              : "#00e5ff"
+            : "#ff9526";
+
+        // Inner bellows core glow
+        ctx.fillStyle = lit ? glowCol : "#1d2a3b";
+        ctx.globalAlpha = lit ? 0.32 : 0.7;
+        ctx.fillRect(0, -innerH, len, innerH * 2);
+        ctx.globalAlpha = 1;
+
+        // Pleated metallic accordion zig-zag
+        ctx.fillStyle = "#2b394d";
+        ctx.strokeStyle = lit ? glowCol : "#597191";
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.moveTo(0, -innerH);
+        for (let i = 0; i < ribs; i++) {
+          ctx.lineTo(i * step + step * 0.5, -halfH);
+          ctx.lineTo((i + 1) * step, -innerH);
+        }
+        for (let i = ribs - 1; i >= 0; i--) {
+          ctx.lineTo((i + 1) * step, innerH);
+          ctx.lineTo(i * step + step * 0.5, halfH);
+        }
+        ctx.lineTo(0, innerH);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.restore();
+      }
+
+      // Draw Carriage platform & its conduit
+      if (act.carriage) {
+        const cr = act.r + dr * dist;
+        const cc = act.c + dc * dist;
+        const logicR = act.r + dr * (act.expanded ? 2 : 1);
+        const logicC = act.c + dc * (act.expanded ? 2 : 1);
+
+        // Trolley chassis plate
+        const plateSize = tileSize * 0.82;
+        ctx.save();
+        ctx.fillStyle = "#1d2838";
+        ctx.strokeStyle = "#4d6482";
+        ctx.lineWidth = 2;
+        this.roundRect(
+          ctx,
+          cx - plateSize / 2,
+          cy - plateSize / 2,
+          plateSize,
+          plateSize,
+          6,
+          true,
+          true
+        );
+
+        // Corner rollers
+        ctx.fillStyle = "#c9853b";
+        const off = plateSize * 0.38;
+        for (const sx of [-1, 1]) {
+          for (const sy of [-1, 1]) {
+            ctx.beginPath();
+            ctx.arc(cx + sx * off, cy + sy * off, 3, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+        ctx.restore();
+
+        // Draw the carried conduit centered at animated (cr, cc), reading flow from (logicR, logicC)
+        this.drawTileAt(ctx, act.carriage, cr, cc, logicR, logicC, true);
+      }
+    }
+
+    drawTile(ctx, tile, r, c) {
+      this.drawTileAt(ctx, tile, r, c, r, c, false);
+    }
+
+    drawTileAt(ctx, tile, drawR, drawC, flowR, flowC, isCarriage) {
+      const { tileSize, originX, originY } = this.layout;
+      const cx = originX + (drawC + 0.5) * tileSize;
+      const cy = originY + (drawR + 0.5) * tileSize;
+      const half = tileSize / 2;
+
+      if (tile.type === "block") {
+        const pad = 4;
+        ctx.save();
+        ctx.fillStyle = "#161f2c";
+        ctx.strokeStyle = "#2b394d";
+        ctx.lineWidth = 2;
+        this.roundRect(ctx, cx - half + pad, cy - half + pad, tileSize - pad * 2, tileSize - pad * 2, 5, true, true);
+
+        // Diagonal hazard stripes
+        ctx.beginPath();
+        ctx.rect(cx - half + pad + 4, cy - half + pad + 4, tileSize - pad * 2 - 8, tileSize - pad * 2 - 8);
+        ctx.clip();
+        ctx.strokeStyle = "rgba(255, 149, 38, 0.16)";
+        ctx.lineWidth = 5;
+        for (let k = -tileSize; k < tileSize * 2; k += 14) {
+          ctx.beginPath();
+          ctx.moveTo(cx - half + k, cy - half);
+          ctx.lineTo(cx - half + k - tileSize, cy + half);
+          ctx.stroke();
+        }
+        ctx.restore();
+
+        // Center rivets
+        ctx.fillStyle = "#394b63";
+        for (const sx of [-1, 1]) {
+          for (const sy of [-1, 1]) {
+            ctx.beginPath();
+            ctx.arc(cx + sx * half * 0.55, cy + sy * half * 0.55, 2.2, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+        return;
+      }
+
+      if (tile.type === "emitter") {
+        this.drawEmitter(ctx, tile, cx, cy, tileSize, flowR, flowC);
+        return;
+      }
+
+      if (tile.type === "core") {
+        this.drawCore(ctx, tile, cx, cy, tileSize, flowR, flowC);
+        return;
+      }
+
+      if (tile.type === "actuator") {
+        this.drawActuatorBase(ctx, tile, cx, cy, tileSize, flowR, flowC);
+        return;
+      }
+
+      if (tile.type === "cross") {
+        this.drawOverpass(ctx, cx, cy, tileSize, flowR, flowC);
+        return;
+      }
+
+      // Rotatable Conduits (straight, elbow, tee, booster)
+      const st = this.sim.channels.get(`${flowR},${flowC},0`);
+      const ports = this.getPortsForTile(tile);
+
+      // Background tile plate if not on a carriage
+      if (!isCarriage) {
+        ctx.fillStyle = "#111924";
+        ctx.strokeStyle = tile.fixed ? "#46392c" : "#223044";
+        ctx.lineWidth = 1.5;
+        this.roundRect(ctx, cx - half + 4, cy - half + 4, tileSize - 8, tileSize - 8, 5, true, true);
+      }
+
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(tile.visualRot);
+
+      const outerW = tileSize * 0.34;
+      const boreW = tileSize * 0.19;
+
+      // Draw pipe housing in local space (rot = 0 orientation)
+      const localPorts = BASE_PORTS[tile.type] || [];
+      this.drawPipeBody(ctx, localPorts, half - 3, outerW, boreW, tile.type === "tee");
+
+      // Socket collars
+      for (const d of localPorts) {
+        ctx.save();
+        ctx.rotate(d * (Math.PI / 2));
+        ctx.fillStyle = "#34465e";
+        ctx.strokeStyle = "#526a8a";
+        ctx.lineWidth = 1.2;
+        this.roundRect(ctx, -outerW * 0.62, -half + 3, outerW * 1.24, 6, 2, true, true);
+        ctx.restore();
+      }
+
+      // Booster Inline Accordion Bellows
+      if (tile.type === "booster") {
+        const powered = Boolean(st && st.color && !st.overload);
+        const pCol = st && st.color === "amber" ? COLORS.amber : COLORS.cyan;
+        const pulse = powered ? Math.sin(this.time * 7 + flowR + flowC) * 0.5 + 0.5 : 0;
+        const surgeBoost = this.surgeTimer > 0 ? this.surgeTimer * 0.25 : 0;
+        const bW = tileSize * (0.28 + pulse * 0.04 + surgeBoost * 0.05);
+        const bH = tileSize * 0.44;
+
+        ctx.fillStyle = powered ? `rgba(${pCol.rgba}, 0.2)` : "#141d29";
+        ctx.strokeStyle = powered ? pCol.glow : "#4f6785";
+        ctx.lineWidth = 1.8;
+        this.roundRect(ctx, -bW, -bH / 2, bW * 2, bH, 4, true, true);
+
+        // 4 pleated ribs
+        for (let i = -1.5; i <= 1.5; i += 1) {
+          const ry = i * (bH * 0.22);
+          ctx.strokeStyle = powered ? pCol.core : "#637d9e";
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(-bW * 0.85, ry);
+          ctx.lineTo(bW * 0.85, ry);
+          ctx.stroke();
+        }
+      }
+
+      ctx.restore();
+
+      // Draw live plasma stream in world space aligned to current ports
+      if (st && st.color) {
+        this.drawPlasmaFlow(ctx, cx, cy, half - 3, ports, st, tileSize);
+      }
+
+      // Fixed clamps or Pressure badge for booster
+      if (tile.fixed && !isCarriage) {
+        this.drawFixedBolts(ctx, cx, cy, half);
+      }
+      if (tile.type === "booster") {
+        ctx.fillStyle = "#0b121b";
+        ctx.strokeStyle = "#3e5775";
+        ctx.lineWidth = 1;
+        this.roundRect(ctx, cx - 13, cy + half - 18, 26, 13, 3, true, true);
+        ctx.fillStyle = "#9fefff";
+        ctx.font = "bold 9px Consolas, monospace";
+        ctx.textAlign = "center";
+        ctx.fillText(`+${tile.boostTo}`, cx, cy + half - 8.5);
+      }
+    }
+
+    drawPipeBody(ctx, dirs, reach, outerW, boreW, hasHub) {
+      // Metallic outer casing
+      ctx.strokeStyle = "#364860";
+      ctx.lineWidth = outerW;
+      ctx.lineCap = "butt";
+      for (const d of dirs) {
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(DC[d] * reach, DR[d] * reach);
+        ctx.stroke();
+      }
+      if (hasHub || dirs.length >= 2) {
+        ctx.fillStyle = "#364860";
+        ctx.beginPath();
+        ctx.arc(0, 0, outerW * 0.56, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Dark inner channel bore
+      ctx.strokeStyle = "#0b1119";
+      ctx.lineWidth = boreW;
+      for (const d of dirs) {
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(DC[d] * reach, DR[d] * reach);
+        ctx.stroke();
+      }
+      ctx.fillStyle = "#0b1119";
+      ctx.beginPath();
+      ctx.arc(0, 0, boreW * 0.56, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    drawPlasmaFlow(ctx, cx, cy, reach, ports, st, tileSize) {
+      const palette = st.overload ? COLORS.overload : COLORS[st.color];
+      const intensity = Math.min(1, 0.45 + st.pressure * 0.1);
+      const streamW = tileSize * (st.overload ? 0.13 : 0.11);
+
+      ctx.save();
+      ctx.translate(cx, cy);
+
+      if (st.overload) {
+        // Crackling overload arc
+        ctx.strokeStyle = palette.glow;
+        ctx.shadowColor = palette.glow;
+        ctx.shadowBlur = 14;
+        ctx.lineWidth = streamW;
+        for (const d of ports) {
+          ctx.beginPath();
+          ctx.moveTo(0, 0);
+          const midX = DC[d] * reach * 0.5 + (Math.random() - 0.5) * 8;
+          const midY = DR[d] * reach * 0.5 + (Math.random() - 0.5) * 8;
+          ctx.lineTo(midX, midY);
+          ctx.lineTo(DC[d] * reach, DR[d] * reach);
+          ctx.stroke();
+        }
+        ctx.restore();
+        return;
+      }
+
+      // Outer plasma glow
+      ctx.strokeStyle = `rgba(${palette.rgba}, ${0.42 * intensity})`;
+      ctx.shadowColor = palette.glow;
+      ctx.shadowBlur = 14 + (this.surgeTimer > 0 ? 10 : 0);
+      ctx.lineWidth = streamW * 1.45;
+      ctx.lineCap = "round";
+      for (const d of ports) {
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(DC[d] * reach, DR[d] * reach);
+        ctx.stroke();
+      }
+
+      // Inner bright core
+      ctx.strokeStyle = palette.core;
+      ctx.lineWidth = streamW * 0.55;
+      for (const d of ports) {
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(DC[d] * reach, DR[d] * reach);
+        ctx.stroke();
+      }
+
+      // Animated traveling flow pulses along in/out directions
+      const phase = (this.time * (2.6 + this.surgeTimer * 2.5)) % 1;
+      ctx.fillStyle = "#ffffff";
+      for (const d of st.outDirs) {
+        if (!ports.includes(d)) continue;
+        const px = DC[d] * reach * phase;
+        const py = DR[d] * reach * phase;
+        ctx.beginPath();
+        ctx.arc(px, py, streamW * 0.4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      for (const d of st.inDirs) {
+        if (!ports.includes(d)) continue;
+        const px = DC[d] * reach * (1 - phase);
+        const py = DR[d] * reach * (1 - phase);
+        ctx.beginPath();
+        ctx.arc(px, py, streamW * 0.34, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      ctx.restore();
+    }
+
+    drawOverpass(ctx, cx, cy, tileSize, flowR, flowC) {
+      const half = tileSize / 2;
+      const reach = half - 3;
+      const outerW = tileSize * 0.34;
+      const boreW = tileSize * 0.19;
+
+      ctx.fillStyle = "#111924";
+      ctx.strokeStyle = "#314257";
+      ctx.lineWidth = 1.5;
+      this.roundRect(ctx, cx - half + 4, cy - half + 4, tileSize - 8, tileSize - 8, 5, true, true);
+
+      // Lower E-W Channel (1)
+      ctx.save();
+      ctx.translate(cx, cy);
+      this.drawPipeBody(ctx, [DIR.E, DIR.W], reach, outerW, boreW, false);
+      ctx.restore();
+
+      const stEW = this.sim.channels.get(`${flowR},${flowC},1`);
+      if (stEW && stEW.color) {
+        this.drawPlasmaFlow(ctx, cx, cy, reach, [DIR.E, DIR.W], stEW, tileSize);
+      }
+
+      // Bridge Shadow Band
+      ctx.fillStyle = "rgba(0, 0, 0, 0.55)";
+      ctx.fillRect(cx - outerW * 0.72, cy - half + 4, outerW * 1.44, tileSize - 8);
+
+      // Upper N-S Overpass Arch (0)
+      ctx.save();
+      ctx.translate(cx, cy);
+      this.drawPipeBody(ctx, [DIR.N, DIR.S], reach, outerW * 1.04, boreW, false);
+      // Overpass guardrail plates
+      ctx.strokeStyle = "#6c86a8";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-outerW * 0.55, -reach * 0.65);
+      ctx.lineTo(-outerW * 0.55, reach * 0.65);
+      ctx.moveTo(outerW * 0.55, -reach * 0.65);
+      ctx.lineTo(outerW * 0.55, reach * 0.65);
+      ctx.stroke();
+      ctx.restore();
+
+      const stNS = this.sim.channels.get(`${flowR},${flowC},0`);
+      if (stNS && stNS.color) {
+        this.drawPlasmaFlow(ctx, cx, cy, reach, [DIR.N, DIR.S], stNS, tileSize);
+      }
+
+      this.drawFixedBolts(ctx, cx, cy, half);
+    }
+
+    drawEmitter(ctx, tile, cx, cy, tileSize, flowR, flowC) {
+      const half = tileSize / 2;
+      const pal = COLORS[tile.color];
+      const pulse = Math.sin(this.time * 4.2) * 0.5 + 0.5;
+      const surge = this.surgeTimer > 0 ? this.surgeTimer * 5 : 0;
+
+      // Output nozzle pipe
+      ctx.save();
+      ctx.translate(cx, cy);
+      this.drawPipeBody(ctx, tile.dirs, half - 3, tileSize * 0.36, tileSize * 0.2, true);
+      ctx.restore();
+
+      const st = this.sim.channels.get(`${flowR},${flowC},0`);
+      if (st && st.color) {
+        this.drawPlasmaFlow(ctx, cx, cy, half - 3, tile.dirs, st, tileSize);
+      }
+
+      // Emitter Bellows Reactor Body
+      const bodyR = tileSize * 0.34;
+      ctx.save();
+      ctx.fillStyle = "#182231";
+      ctx.strokeStyle = pal.glow;
+      ctx.shadowColor = pal.glow;
+      ctx.shadowBlur = 10 + pulse * 6 + surge;
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.arc(cx, cy, bodyR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+
+      // Mini bellows compression rings inside emitter
+      const ringR = bodyR * (0.62 + pulse * 0.08 + (this.surgeTimer > 0 ? 0.1 : 0));
+      ctx.strokeStyle = pal.core;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(cx, cy, ringR, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Pressure readout
+      ctx.fillStyle = "#080e16";
+      ctx.beginPath();
+      ctx.arc(cx, cy, bodyR * 0.48, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = pal.core;
+      ctx.font = `bold ${Math.max(11, Math.floor(tileSize * 0.16))}px Consolas, monospace`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(`P${tile.pressure}`, cx, cy + 0.5);
+      ctx.restore();
+    }
+
+    drawCore(ctx, tile, cx, cy, tileSize, flowR, flowC) {
+      const half = tileSize / 2;
+      const pal = COLORS[tile.color];
+      const st = this.sim.channels.get(`${flowR},${flowC},0`);
+      const active = Boolean(
+        st && !st.overload && st.color === tile.color && st.pressure >= tile.reqPressure
+      );
+      const lowP = Boolean(
+        st && !st.overload && st.color === tile.color && st.pressure < tile.reqPressure
+      );
+
+      // Intake ports
+      ctx.save();
+      ctx.translate(cx, cy);
+      this.drawPipeBody(ctx, tile.dirs, half - 3, tileSize * 0.34, tileSize * 0.18, true);
+      ctx.restore();
+
+      if (st && st.color) {
+        this.drawPlasmaFlow(ctx, cx, cy, half - 3, tile.dirs, st, tileSize);
+      }
+
+      const outerR = tileSize * 0.36;
+      ctx.save();
+      ctx.fillStyle = active ? "#112822" : "#121a26";
+      ctx.strokeStyle = active ? "#2cff9e" : st && st.overload ? "#ff3d5a" : pal.glow;
+      ctx.shadowColor = active ? "#2cff9e" : pal.glow;
+      ctx.shadowBlur = active ? 18 : 6;
+      ctx.lineWidth = active ? 2.8 : 2;
+      ctx.beginPath();
+      ctx.arc(cx, cy, outerR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+
+      // Rotating inner turbine segments
+      const spin = this.time * (active ? 3.5 : 0.45);
+      ctx.strokeStyle = active ? "#a8ffd8" : pal.mid;
+      ctx.lineWidth = 2.4;
+      for (let i = 0; i < 3; i++) {
+        const a0 = spin + (i * Math.PI * 2) / 3;
+        ctx.beginPath();
+        ctx.arc(cx, cy, outerR * 0.72, a0, a0 + 1.15);
+        ctx.stroke();
+      }
+
+      // Pressure requirement label
+      ctx.fillStyle = "#080e16";
+      ctx.beginPath();
+      ctx.arc(cx, cy, outerR * 0.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillStyle = active ? "#2cff9e" : lowP ? "#ff5c74" : pal.core;
+      ctx.font = `bold ${Math.max(10, Math.floor(tileSize * 0.15))}px Consolas, monospace`;
+      ctx.fillText(`${tile.reqPressure}+`, cx, cy + 0.5);
+      ctx.restore();
+    }
+
+    drawActuatorBase(ctx, tile, cx, cy, tileSize, flowR, flowC) {
+      const half = tileSize / 2;
+      const isPneumatic = tile.mode === "pneumatic";
+      const st = this.sim.channels.get(`${flowR},${flowC},0`);
+
+      if (isPneumatic) {
+        ctx.save();
+        ctx.translate(cx, cy);
+        this.drawPipeBody(ctx, tile.portDirs, half - 3, tileSize * 0.32, tileSize * 0.17, true);
+        ctx.restore();
+        if (st && st.color) {
+          this.drawPlasmaFlow(ctx, cx, cy, half - 3, tile.portDirs, st, tileSize);
+        }
+      }
+
+      const w = tileSize * 0.72;
+      const h = tileSize * 0.72;
+      ctx.save();
+      ctx.fillStyle = isPneumatic ? "#162232" : "#221d18";
+      ctx.strokeStyle = isPneumatic
+        ? tile.expanded
+          ? "#00e5ff"
+          : "#3d6285"
+        : tile.expanded
+          ? "#ff9526"
+          : "#7c572e";
+      ctx.lineWidth = 2.2;
+      this.roundRect(ctx, cx - w / 2, cy - h / 2, w, h, 7, true, true);
+
+      // Direction arrow indicator
+      ctx.translate(cx, cy);
+      ctx.rotate(tile.dir * (Math.PI / 2));
+      ctx.fillStyle = isPneumatic
+        ? tile.expanded
+          ? "#8ef3ff"
+          : "#6695bf"
+        : tile.expanded
+          ? "#ffd194"
+          : "#d18f43";
+
+      const sz = tileSize * 0.14;
+      ctx.beginPath();
+      ctx.moveTo(0, -sz * 1.2);
+      ctx.lineTo(sz, sz * 0.3);
+      ctx.lineTo(-sz, sz * 0.3);
+      ctx.closePath();
+      ctx.fill();
+
+      // Badge: AUTO vs PUSH
+      ctx.rotate(-tile.dir * (Math.PI / 2));
+      ctx.fillStyle = isPneumatic ? "#7fe9ff" : "#ffbe73";
+      ctx.font = `bold ${Math.max(8, Math.floor(tileSize * 0.11))}px Consolas, monospace`;
+      ctx.textAlign = "center";
+      ctx.fillText(isPneumatic ? "AUTO" : "PUMP", 0, h * 0.34);
+      ctx.restore();
+    }
+
+    drawFixedBolts(ctx, cx, cy, half) {
+      ctx.fillStyle = "#8a6842";
+      const off = half - 10;
+      for (const sx of [-1, 1]) {
+        for (const sy of [-1, 1]) {
+          ctx.beginPath();
+          ctx.arc(cx + sx * off, cy + sy * off, 2.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    }
+
+    drawParticles(ctx) {
+      for (const p of this.particles) {
+        const alpha = Math.max(0, p.life / p.maxLife);
+        ctx.save();
+        ctx.globalAlpha = p.kind === "steam" ? alpha * 0.35 : alpha;
+        ctx.fillStyle = p.color;
+        if (p.kind === "spark") {
+          ctx.shadowColor = p.color;
+          ctx.shadowBlur = 8;
+        }
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size * (p.kind === "steam" ? 1.5 - alpha * 0.5 : 1), 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+
+    // -----------------------------------------------------------------------
+    // IN-CANVAS OVERLAYS
+    // -----------------------------------------------------------------------
+    addCanvasButton(x, y, w, h, label, accent, onClick) {
+      const ctx = this.ctx;
+      ctx.save();
+      ctx.fillStyle = accent ? "#133242" : "#182230";
+      ctx.strokeStyle = accent ? "#00e5ff" : "#3a4f6b";
+      ctx.lineWidth = 1.8;
+      if (accent) {
+        ctx.shadowColor = "rgba(0, 229, 255, 0.35)";
+        ctx.shadowBlur = 12;
+      }
+      this.roundRect(ctx, x, y, w, h, 6, true, true);
+      ctx.shadowBlur = 0;
+
+      ctx.fillStyle = accent ? "#e3fbff" : "#dbe6f2";
+      ctx.font = "bold 13px Consolas, monospace";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(label, x + w / 2, y + h / 2 + 1);
+      ctx.restore();
+
+      this.uiButtons.push({ x, y, w, h, onClick });
+    }
+
+    drawTitleOverlay(ctx) {
+      ctx.fillStyle = "rgba(5, 8, 13, 0.84)";
+      ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+
+      const pw = 580;
+      const ph = 350;
+      const px = (CANVAS_W - pw) / 2;
+      const py = (CANVAS_H - ph) / 2;
+
+      ctx.fillStyle = "#0e1520";
+      ctx.strokeStyle = "#2d435e";
+      ctx.lineWidth = 2;
+      this.roundRect(ctx, px, py, pw, ph, 10, true, true);
+
+      ctx.textAlign = "center";
+      ctx.fillStyle = "#00e5ff";
+      ctx.font = "bold 12px Consolas, monospace";
+      ctx.fillText("INDUSTRIAL PLASMA ROUTING PUZZLE // 10 SECTORS", CANVAS_W / 2, py + 44);
+
+      ctx.fillStyle = "#f0f7ff";
+      ctx.font = "bold 30px Consolas, monospace";
+      ctx.fillText("PLASMA-CONDUIT BELLOWS", CANVAS_W / 2, py + 84);
+
+      ctx.fillStyle = "#95abc7";
+      ctx.font = "14px Segoe UI, sans-serif";
+      const lines = [
+        "Route pressurized Cyan & Amber plasma from Emitters to Reactor Cores.",
+        "Plasma loses 1 PSI per conduit tile — align Inline Bellows to re-pressurize,",
+        "and pump Manual & Pneumatic Bellows Actuators to shift sliding carriages."
+      ];
+      lines.forEach((line, idx) => {
+        ctx.fillText(line, CANVAS_W / 2, py + 132 + idx * 24);
+      });
+
+      // Mini feature legend pills
+      ctx.font = "11px Consolas, monospace";
+      ctx.fillStyle = "#70e9ff";
+      ctx.fillText("[CLICK] ROTATE / PUMP   [R-CLICK] ROTATE CCW   [SPACE] BELLOWS SURGE", CANVAS_W / 2, py + 230);
+
+      this.addCanvasButton(CANVAS_W / 2 - 195, py + 266, 185, 44, "ENGAGE MANIFOLD", true, () => {
+        this.sfx.ensure();
+        this.sfx.playSurge();
+        this.screen = "playing";
+        this.syncHUD();
+      });
+
+      this.addCanvasButton(CANVAS_W / 2 + 10, py + 266, 185, 44, "SELECT SECTOR", false, () => {
+        this.sfx.ensure();
+        this.screen = "sectors";
+      });
+    }
+
+    drawSectorsOverlay(ctx) {
+      ctx.fillStyle = "rgba(5, 8, 13, 0.88)";
+      ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+
+      const pw = 760;
+      const ph = 440;
+      const px = (CANVAS_W - pw) / 2;
+      const py = (CANVAS_H - ph) / 2;
+
+      ctx.fillStyle = "#0e1520";
+      ctx.strokeStyle = "#2d435e";
+      ctx.lineWidth = 2;
+      this.roundRect(ctx, px, py, pw, ph, 10, true, true);
+
+      ctx.textAlign = "center";
+      ctx.fillStyle = "#f0f7ff";
+      ctx.font = "bold 20px Consolas, monospace";
+      ctx.fillText("SECTOR DIRECTORY", CANVAS_W / 2, py + 38);
+
+      const cols = 5;
+      const cardW = 132;
+      const cardH = 112;
+      const gap = 14;
+      const startX = px + (pw - (cols * cardW + (cols - 1) * gap)) / 2;
+      const startY = py + 68;
+
+      LEVELS.forEach((lvl, idx) => {
+        const col = idx % cols;
+        const row = Math.floor(idx / cols);
+        const cx = startX + col * (cardW + gap);
+        const cy = startY + row * (cardH + gap);
+        const done = this.progress.completed[lvl.id];
+        const current = idx === this.levelIndex;
+
+        ctx.fillStyle = current ? "#152538" : "#111926";
+        ctx.strokeStyle = done ? "#2cff9e" : current ? "#00e5ff" : "#2a3b52";
+        ctx.lineWidth = current || done ? 2 : 1.2;
+        this.roundRect(ctx, cx, cy, cardW, cardH, 6, true, true);
+
+        ctx.textAlign = "left";
+        ctx.fillStyle = done ? "#2cff9e" : "#00e5ff";
+        ctx.font = "bold 11px Consolas, monospace";
+        ctx.fillText(`SEC ${String(lvl.id).padStart(2, "0")}`, cx + 10, cy + 20);
+
+        ctx.fillStyle = "#e6f0fa";
+        ctx.font = "bold 11px Consolas, monospace";
+        const words = lvl.name.split(" ");
+        words.forEach((w, wi) => {
+          ctx.fillText(w, cx + 10, cy + 42 + wi * 14);
+        });
+
+        ctx.fillStyle = "#7a91ad";
+        ctx.font = "10px Consolas, monospace";
+        if (done) {
+          ctx.fillStyle = "#ffbe59";
+          ctx.fillText("★".repeat(done.stars) + "☆".repeat(3 - done.stars), cx + 10, cy + 82);
+          ctx.fillStyle = "#95b5d4";
+          ctx.fillText(`BEST ${done.bestMoves} / PAR ${lvl.par}`, cx + 10, cy + 98);
+        } else {
+          ctx.fillText(`PAR ${lvl.par}`, cx + 10, cy + 98);
+        }
+
+        this.uiButtons.push({
+          x: cx,
+          y: cy,
+          w: cardW,
+          h: cardH,
+          onClick: () => {
+            this.loadLevel(idx, true);
+            this.screen = "playing";
+            this.syncHUD();
+          }
+        });
+      });
+
+      this.addCanvasButton(CANVAS_W / 2 - 90, py + ph - 62, 180, 38, "RETURN TO CONSOLE", false, () => {
+        this.screen = "playing";
+      });
+    }
+
+    drawManualOverlay(ctx) {
+      ctx.fillStyle = "rgba(5, 8, 13, 0.88)";
+      ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+
+      const pw = 700;
+      const ph = 440;
+      const px = (CANVAS_W - pw) / 2;
+      const py = (CANVAS_H - ph) / 2;
+
+      ctx.fillStyle = "#0e1520";
+      ctx.strokeStyle = "#2d435e";
+      ctx.lineWidth = 2;
+      this.roundRect(ctx, px, py, pw, ph, 10, true, true);
+
+      ctx.textAlign = "center";
+      ctx.fillStyle = "#ff9526";
+      ctx.font = "bold 20px Consolas, monospace";
+      ctx.fillText("OPERATOR MANUAL // PLASMA-CONDUIT BELLOWS", CANVAS_W / 2, py + 38);
+
+      const items = [
+        ["ROTATABLE CONDUITS", "Left-click to rotate 90° CW (Right-click for CCW). Bolted tiles are locked."],
+        ["PRESSURE DECAY", "Each emitter outputs P# bars. Pressure drops by 1 PSI per conduit tile."],
+        ["INLINE BELLOWS (+P)", "Animated bellows compressor pipes boost passing plasma back up to full pressure."],
+        ["MANUAL BELLOWS (PUMP)", "Click to expand/retract its accordion arm, pushing a sliding conduit carriage."],
+        ["PNEUMATIC BELLOWS (AUTO)", "Automatically inflates when energized by plasma, shifting its carriage along the rail."],
+        ["OVERPASS & OVERLOAD", "Cross-bridges keep streams isolated. Mixing Cyan & Amber elsewhere causes Overload!"]
+      ];
+
+      ctx.textAlign = "left";
+      items.forEach(([title, desc], i) => {
+        const iy = py + 76 + i * 49;
+        ctx.fillStyle = "#141e2c";
+        ctx.strokeStyle = "#243449";
+        this.roundRect(ctx, px + 28, iy, pw - 56, 40, 5, true, true);
+
+        ctx.fillStyle = "#00e5ff";
+        ctx.font = "bold 11px Consolas, monospace";
+        ctx.fillText(title, px + 42, iy + 16);
+
+        ctx.fillStyle = "#bfd1e6";
+        ctx.font = "12px Segoe UI, sans-serif";
+        ctx.fillText(desc, px + 42, iy + 32);
+      });
+
+      this.addCanvasButton(CANVAS_W / 2 - 90, py + ph - 54, 180, 36, "CLOSE MANUAL", true, () => {
+        this.screen = "playing";
+      });
+    }
+
+    drawVictoryOverlay(ctx) {
+      ctx.fillStyle = "rgba(5, 10, 14, 0.78)";
+      ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+
+      const lvl = LEVELS[this.levelIndex];
+      const stars = this.moves <= lvl.par ? 3 : this.moves <= lvl.par + 4 ? 2 : 1;
+      const isFinal = this.levelIndex === LEVELS.length - 1;
+
+      const pw = 480;
+      const ph = 280;
+      const px = (CANVAS_W - pw) / 2;
+      const py = (CANVAS_H - ph) / 2;
+
+      ctx.fillStyle = "#0e1722";
+      ctx.strokeStyle = "#2cff9e";
+      ctx.lineWidth = 2;
+      ctx.shadowColor = "rgba(44, 255, 158, 0.28)";
+      ctx.shadowBlur = 22;
+      this.roundRect(ctx, px, py, pw, ph, 10, true, true);
+      ctx.shadowBlur = 0;
+
+      ctx.textAlign = "center";
+      ctx.fillStyle = "#2cff9e";
+      ctx.font = "bold 12px Consolas, monospace";
+      ctx.fillText(
+        isFinal ? "ALL REACTOR SECTORS STABILIZED" : `SECTOR ${String(lvl.id).padStart(2, "0")} STABILIZED`,
+        CANVAS_W / 2,
+        py + 38
+      );
+
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "bold 24px Consolas, monospace";
+      ctx.fillText(lvl.name, CANVAS_W / 2, py + 72);
+
+      ctx.fillStyle = "#ffbe59";
+      ctx.font = "28px Consolas, monospace";
+      ctx.fillText("★".repeat(stars) + "☆".repeat(3 - stars), CANVAS_W / 2, py + 118);
+
+      ctx.fillStyle = "#b7cce3";
+      ctx.font = "14px Consolas, monospace";
+      ctx.fillText(`CYCLES: ${this.moves}   //   PAR: ${lvl.par}`, CANVAS_W / 2, py + 158);
+
+      this.addCanvasButton(px + 44, py + 196, 178, 42, "REPLAY SECTOR", false, () => {
+        this.loadLevel(this.levelIndex, true);
+        this.screen = "playing";
+      });
+
+      if (isFinal) {
+        this.addCanvasButton(px + 258, py + 196, 178, 42, "SECTOR SELECT", true, () => {
+          this.screen = "sectors";
+        });
+      } else {
+        this.addCanvasButton(px + 258, py + 196, 178, 42, "NEXT SECTOR", true, () => {
+          this.loadLevel(this.levelIndex + 1, true);
+          this.screen = "playing";
+        });
+      }
+    }
+
+    roundRect(ctx, x, y, w, h, r, fill, stroke) {
+      const radius = Math.min(r, w / 2, h / 2);
+      ctx.beginPath();
+      ctx.moveTo(x + radius, y);
+      ctx.arcTo(x + w, y, x + w, y + h, radius);
+      ctx.arcTo(x + w, y + h, x, y + h, radius);
+      ctx.arcTo(x, y + h, x, y, radius);
+      ctx.arcTo(x, y, x + w, y, radius);
+      ctx.closePath();
+      if (fill) ctx.fill();
+      if (stroke) ctx.stroke();
+    }
+  }
+
+  // Expose Levels & Engine for inspection/testing if needed, and boot game
+  window.PlasmaConduitGame = PlasmaConduitGame;
+  window.PCB_LEVELS = LEVELS;
+
+  window.addEventListener("DOMContentLoaded", () => {
+    window.__pcbGame = new PlasmaConduitGame();
+  });
+})();

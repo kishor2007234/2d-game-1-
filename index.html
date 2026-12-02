@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Plasma-Conduit Bellows</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="ambient-grid" aria-hidden="true"></div>
+
+  <main class="shell">
+    <header class="chassis-header">
+      <div class="brand">
+        <div class="brand-lamp" id="statusLamp" aria-hidden="true"></div>
+        <div>
+          <h1 class="brand-title">PLASMA-CONDUIT BELLOWS</h1>
+          <p class="brand-sub">SECTOR <span id="hudSector">01</span> // <span id="hudLevelName">INITIALIZATION</span></p>
+        </div>
+      </div>
+
+      <div class="telemetry-strip">
+        <div class="telemetry-cell">
+          <span class="telemetry-label">CYCLES</span>
+          <span class="telemetry-value" id="hudMoves">0</span>
+        </div>
+        <div class="telemetry-cell">
+          <span class="telemetry-label">PAR</span>
+          <span class="telemetry-value" id="hudPar">--</span>
+        </div>
+        <div class="telemetry-cell">
+          <span class="telemetry-label">CORES</span>
+          <span class="telemetry-value" id="hudCores">0 / 1</span>
+        </div>
+        <div class="telemetry-cell status-cell">
+          <span class="telemetry-label">MANIFOLD</span>
+          <span class="telemetry-value status-nominal" id="hudStatus">STANDBY</span>
+        </div>
+      </div>
+    </header>
+
+    <section class="viewport-frame" aria-label="Game Viewport">
+      <div class="corner-rivet tl"></div>
+      <div class="corner-rivet tr"></div>
+      <div class="corner-rivet bl"></div>
+      <div class="corner-rivet br"></div>
+
+      <canvas id="gameCanvas" width="960" height="600"></canvas>
+    </section>
+
+    <footer class="control-deck">
+      <div class="deck-group">
+        <button class="ind-btn" id="btnPrevLevel" type="button" title="Previous Sector ( [ )">
+          <span class="btn-led"></span>PREV
+        </button>
+        <button class="ind-btn" id="btnSectors" type="button" title="Select Sector">
+          <span class="btn-led"></span>SECTORS
+        </button>
+        <button class="ind-btn" id="btnNextLevel" type="button" title="Next Sector ( ] )">
+          <span class="btn-led"></span>NEXT
+        </button>
+      </div>
+
+      <div class="deck-hint" id="deckHint">
+        L-CLICK: ROTATE CONDUIT / PUMP BELLOWS &bull; R-CLICK: ROTATE CCW &bull; SPACE: PULSE BELLOWS
+      </div>
+
+      <div class="deck-group">
+        <button class="ind-btn" id="btnUndo" type="button" title="Undo Move (Z)">
+          <span class="btn-led"></span>UNDO
+        </button>
+        <button class="ind-btn" id="btnReset" type="button" title="Reset Sector (R)">
+          <span class="btn-led"></span>RESET
+        </button>
+        <button class="ind-btn" id="btnAudio" type="button" title="Toggle Audio (M)">
+          <span class="btn-led active"></span>AUDIO: ON
+        </button>
+        <button class="ind-btn accent" id="btnHelp" type="button" title="Operator Manual (H)">
+          <span class="btn-led"></span>MANUAL
+        </button>
+      </div>
+    </footer>
+  </main>
+
+  <script src="game.js"></script>
+</body>
+</html>
