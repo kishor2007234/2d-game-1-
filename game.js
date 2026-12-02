@@ -121,6 +121,7 @@
       rows: 3,
       par: 8,
       timeLimit: 180,
+      stabilizationTime: 7,
       playerSpeed: 195,
       surgeInterval: 40,
       hearths: [
@@ -154,13 +155,14 @@
       rows: 5,
       par: 10,
       timeLimit: 110,
+      stabilizationTime: 8,
       playerSpeed: 235,
       surgeInterval: 18,
       hearths: [
-        { id: 1, x: 250, temp: 60, minTemp: 42, maxTemp: 100, coolRate: 3.8 },
-        { id: 2, x: 370, temp: 58, minTemp: 42, maxTemp: 100, coolRate: 4.0 },
-        { id: 3, x: 590, temp: 60, minTemp: 42, maxTemp: 100, coolRate: 3.8 },
-        { id: 4, x: 710, temp: 58, minTemp: 42, maxTemp: 100, coolRate: 4.0 }
+        { id: 1, x: 250, temp: 66, minTemp: 42, maxTemp: 100, coolRate: 3.8 },
+        { id: 2, x: 370, temp: 64, minTemp: 42, maxTemp: 100, coolRate: 4.0 },
+        { id: 3, x: 590, temp: 66, minTemp: 42, maxTemp: 100, coolRate: 3.8 },
+        { id: 4, x: 710, temp: 64, minTemp: 42, maxTemp: 100, coolRate: 4.0 }
       ],
       bellows: [
         { id: "A", x: 132, y: 504, hearthIds: [1, 2], rechargeRate: 12, fireCost: 42 },
@@ -803,8 +805,11 @@
       // Progress persistence
       this.progress = this.loadProgress();
 
-      // UI / Screen State: 'title' | 'playing' | 'sectors' | 'manual' | 'victory'
+      // Game state is separate from the title, manual, and sector overlays.
+      this.gameState = "START";
       this.screen = "title";
+      this.menuReturnState = null;
+      this.failureReason = null;
       this.levelIndex = 0;
       this.moves = 0;
       this.history = [];
@@ -948,6 +953,71 @@
       } catch (_) {}
     }
 
+    setGameState(state) {
+      this.gameState = state;
+      const screens = {
+        START: "title",
+        PLAYING: "playing",
+        PAUSED: "paused",
+        WON: "victory",
+        LOST: "failure"
+      };
+      this.screen = screens[state];
+      this.keys.clear();
+      this.player.vx = 0;
+      this.player.vy = 0;
+      this.player.moving = false;
+      this.syncHUD();
+    }
+
+    startGame() {
+      this.setGameState("PLAYING");
+    }
+
+    pauseGame() {
+      if (this.gameState === "PLAYING") this.setGameState("PAUSED");
+    }
+
+    resumeGame() {
+      if (this.gameState === "PAUSED" && this.screen === "paused") {
+        this.setGameState("PLAYING");
+      }
+    }
+
+    restartLevel(index = this.levelIndex) {
+      this.menuReturnState = null;
+      this.loadLevel(index, false);
+      this.setGameState("PLAYING");
+    }
+
+    openMenu(screen) {
+      this.menuReturnState = { gameState: this.gameState, screen: this.screen };
+      if (this.gameState === "PLAYING") {
+        this.gameState = "PAUSED";
+        this.keys.clear();
+        this.player.vx = 0;
+        this.player.vy = 0;
+        this.player.moving = false;
+      }
+      this.screen = screen;
+      this.syncHUD();
+    }
+
+    closeMenu() {
+      if (!this.menuReturnState) return;
+      const previous = this.menuReturnState;
+      this.menuReturnState = null;
+      this.gameState = previous.gameState;
+      this.screen = previous.screen;
+      if (this.gameState !== "PLAYING") {
+        this.keys.clear();
+        this.player.vx = 0;
+        this.player.vy = 0;
+        this.player.moving = false;
+      }
+      this.syncHUD();
+    }
+
     // -----------------------------------------------------------------------
     // LEVEL LOADING & LAYOUT
     // -----------------------------------------------------------------------
@@ -959,6 +1029,7 @@
       this.surgeWarningTimer = 0;
       this.surgeElapsed = 0;
       this.timeRemaining = lvl.timeLimit || 180;
+      this.failureReason = null;
       this.tutorialStep = 0;
       const defaultHearths = [
         { id: 1, x: 210, temp: 78, minTemp: 40, maxTemp: 100, coolRate: 2.4 },
@@ -1054,8 +1125,8 @@
       }
       this.simulate(false);
       this.syncHUD();
-      if (keepScreen && (this.screen === "victory" || this.screen === "failure")) {
-        this.screen = "playing";
+      if (keepScreen && (this.gameState === "WON" || this.gameState === "LOST")) {
+        this.setGameState("PLAYING");
       }
     }
 
@@ -1629,76 +1700,70 @@
           }
         } else if (e.key === " ") {
           e.preventDefault();
-          if (this.screen === "title") {
-            this.screen = "playing";
-          } else if (this.screen === "playing") {
+          if (this.gameState === "START") {
+            this.startGame();
+          } else if (this.gameState === "PLAYING" && this.screen === "playing") {
             if (this.isNearBellowsAssembly()) {
               this.activateBellowsAssembly();
-            } else {
-              this.triggerSurge();
             }
-          } else if (this.screen === "victory") {
+          } else if (this.gameState === "PAUSED" && this.screen === "paused") {
+            this.resumeGame();
+          } else if (this.gameState === "WON") {
             if (this.levelIndex < LEVELS.length - 1) {
-              this.loadLevel(this.levelIndex + 1, true);
-              this.screen = "playing";
+              this.restartLevel(this.levelIndex + 1);
             } else {
-              this.screen = "sectors";
+              this.openMenu("sectors");
             }
-          } else if (this.screen === "failure") {
-            this.loadLevel(this.levelIndex, true);
-            this.screen = "playing";
+          } else if (this.gameState === "LOST") {
+            this.restartLevel();
           }
         } else if (e.key === "r" || e.key === "R") {
-          if (this.screen === "playing" || this.screen === "victory" || this.screen === "failure") {
-            this.loadLevel(this.levelIndex, true);
-            this.screen = "playing";
-          }
+          this.restartLevel();
         } else if (e.key === "z" || e.key === "Z") {
           this.undo();
         } else if (e.key === "m" || e.key === "M") {
           this.toggleAudio();
         } else if (e.key === "h" || e.key === "H") {
-          this.screen = this.screen === "manual" ? "playing" : "manual";
+          if (this.screen === "manual") this.closeMenu();
+          else this.openMenu("manual");
         } else if (e.key === "[") {
           if (this.levelIndex > 0) {
-            this.loadLevel(this.levelIndex - 1, true);
-            this.screen = "playing";
+            this.restartLevel(this.levelIndex - 1);
           }
         } else if (e.key === "]") {
           if (this.levelIndex < LEVELS.length - 1) {
-            this.loadLevel(this.levelIndex + 1, true);
-            this.screen = "playing";
+            this.restartLevel(this.levelIndex + 1);
           }
+        } else if (e.key === "p" || e.key === "P") {
+          if (this.gameState === "PLAYING") this.pauseGame();
+          else if (this.gameState === "PAUSED") this.resumeGame();
         } else if (e.key === "Escape") {
           if (this.screen === "sectors" || this.screen === "manual") {
-            this.screen = "playing";
-          }
+            this.closeMenu();
+          } else if (this.gameState === "PLAYING") this.pauseGame();
+          else if (this.gameState === "PAUSED") this.resumeGame();
         }
       });
 
       this.dom.btnPrev.addEventListener("click", () => {
         if (this.levelIndex > 0) {
-          this.loadLevel(this.levelIndex - 1, true);
-          this.screen = "playing";
+          this.restartLevel(this.levelIndex - 1);
         }
       });
 
       this.dom.btnNext.addEventListener("click", () => {
         if (this.levelIndex < LEVELS.length - 1) {
-          this.loadLevel(this.levelIndex + 1, true);
-          this.screen = "playing";
+          this.restartLevel(this.levelIndex + 1);
         }
       });
 
       this.dom.btnSectors.addEventListener("click", () => {
-        this.screen = this.screen === "sectors" ? "playing" : "sectors";
+        if (this.screen === "sectors") this.closeMenu();
+        else this.openMenu("sectors");
       });
 
       this.dom.btnUndo.addEventListener("click", () => this.undo());
-      this.dom.btnReset.addEventListener("click", () => {
-        this.loadLevel(this.levelIndex, true);
-        this.screen = "playing";
-      });
+      this.dom.btnReset.addEventListener("click", () => this.restartLevel());
       this.dom.btnAudio.addEventListener("click", () => this.toggleAudio());
       document.querySelector(".control-deck").addEventListener("click", (e) => {
         if (e.target.closest(".ind-btn") && e.target.closest(".ind-btn") !== this.dom.btnAudio) {
@@ -1712,7 +1777,8 @@
         this.dom.audioVolumeValue.textContent = `${volume}%`;
       });
       this.dom.btnHelp.addEventListener("click", () => {
-        this.screen = this.screen === "manual" ? "playing" : "manual";
+        if (this.screen === "manual") this.closeMenu();
+        else this.openMenu("manual");
       });
     }
 
@@ -1760,24 +1826,40 @@
       this.dom.time.textContent = `${String(Math.floor(secondsLeft / 60)).padStart(2, "0")}:${String(secondsLeft % 60).padStart(2, "0")}`;
       this.dom.time.className = `telemetry-value${secondsLeft <= 20 ? " status-warning" : ""}`;
       const nearbyBellows = this.getNearbyBellows();
-      this.dom.playerStatus.textContent = this.surgeTimer > 0
-        ? "SURGE LOCK"
-        : this.screen === "failure"
-          ? "TIME EXPIRED"
-          : nearbyBellows
-          ? `NEAR PUMP ${nearbyBellows.id}`
-          : this.player.moving
-            ? "MOVING"
-            : "IN TRENCH";
-      this.dom.playerStatus.className = `telemetry-value${this.surgeTimer > 0 ? " status-overload" : nearbyBellows ? " status-charging" : " status-nominal"}`;
+      this.dom.playerStatus.textContent = this.gameState === "START"
+        ? "READY"
+        : this.gameState === "PAUSED"
+          ? "PAUSED"
+          : this.gameState === "WON"
+            ? "STABILIZED"
+        : this.gameState === "LOST"
+          ? this.failureReason === "cold" ? "HEARTH COLD" : "TIME EXPIRED"
+          : this.surgeTimer > 0
+            ? "SURGE LOCK"
+            : nearbyBellows
+              ? `NEAR PUMP ${nearbyBellows.id}`
+              : this.player.moving
+                ? "MOVING"
+                : "IN TRENCH";
+      this.dom.playerStatus.className = `telemetry-value${this.gameState === "LOST" || this.surgeTimer > 0 ? " status-overload" : this.gameState === "PAUSED" || this.gameState === "WON" || nearbyBellows ? " status-charging" : " status-nominal"}`;
       this.dom.deckHint.textContent = this.getDeckInstruction();
 
       this.dom.status.className = "telemetry-value";
       this.dom.statusLamp.className = "brand-lamp";
-      if (this.screen === "failure") {
-        this.dom.status.textContent = "TIME EXPIRED";
+      if (this.gameState === "LOST") {
+        this.dom.status.textContent = this.failureReason === "cold" ? "HEARTH COLD" : "TIME EXPIRED";
         this.dom.status.classList.add("status-overload");
         this.dom.statusLamp.classList.add("warn");
+      } else if (this.gameState === "WON") {
+        this.dom.status.textContent = "STABILIZED";
+        this.dom.status.classList.add("status-charging");
+        this.dom.statusLamp.classList.add("ready");
+      } else if (this.gameState === "PAUSED") {
+        this.dom.status.textContent = "PAUSED";
+        this.dom.status.classList.add("status-warning");
+      } else if (this.gameState === "START") {
+        this.dom.status.textContent = "STANDBY";
+        this.dom.status.classList.add("status-nominal");
       } else if (this.surgeTimer > 0) {
         this.dom.status.textContent = "GRID SURGE";
         this.dom.status.classList.add("status-overload");
@@ -1790,12 +1872,8 @@
         this.dom.status.textContent = "OVERLOAD";
         this.dom.status.classList.add("status-overload");
         this.dom.statusLamp.classList.add("warn");
-      } else if (!this.allHearthsWarm()) {
-        this.dom.status.textContent = "HEARTH COLD";
-        this.dom.status.classList.add("status-overload");
-        this.dom.statusLamp.classList.add("warn");
       } else if (this.sim.allSatisfied) {
-        this.dom.status.textContent = this.screen === "victory" ? "STABILIZED" : "CHARGING";
+        this.dom.status.textContent = "STABILIZING";
         this.dom.status.classList.add("status-charging");
         this.dom.statusLamp.classList.add("ready");
       } else {
@@ -1807,7 +1885,12 @@
 
     getDeckInstruction() {
       const lvl = LEVELS[this.levelIndex];
-      if (this.screen === "playing" && lvl.tutorial) {
+      if (this.gameState === "PLAYING" && this.sim.allSatisfied && this.allHearthsWarm()) {
+        const stabilizationTime = lvl.stabilizationTime || 8;
+        const remaining = Math.ceil(stabilizationTime * (1 - this.chargeProgress));
+        return `STABILIZING: ${remaining}s. Keep every linked hearth above its temperature threshold.`;
+      }
+      if (this.gameState === "PLAYING" && this.screen === "playing" && lvl.tutorial) {
         return lvl.tutorial[Math.min(this.tutorialStep, lvl.tutorial.length - 1)];
       }
       return lvl.subtitle;
@@ -1911,11 +1994,10 @@
         }
       }
 
-      if (this.screen === "playing") {
+      if (this.gameState === "PLAYING" && this.screen === "playing") {
         this.timeRemaining = Math.max(0, this.timeRemaining - dt);
         if (this.timeRemaining <= 0) {
-          this.screen = "failure";
-          this.sfx.playOverload();
+          this.onSectorFailure("time");
         } else {
           this.spotlightAngle += dt * 0.48;
           this.updateVoltageSurge(dt);
@@ -1924,6 +2006,7 @@
             this.updateBellowsAssembly(assembly, dt);
           }
           this.updateHearths(dt);
+          if (!this.allHearthsWarm()) this.onSectorFailure("cold");
           if (this.levelIndex === 0 && this.sim.allSatisfied) {
             this.tutorialStep = Math.max(this.tutorialStep, 2);
           }
@@ -1932,14 +2015,15 @@
       }
 
       // Stabilization charge meter (requires all cores powered AND all hearths >= minTemp)
-      if (this.screen === "playing") {
+      if (this.gameState === "PLAYING" && this.screen === "playing") {
         if (this.sim.allSatisfied && this.allHearthsWarm()) {
-          this.chargeProgress = Math.min(1, this.chargeProgress + dt * 1.45);
+          const stabilizationTime = LEVELS[this.levelIndex].stabilizationTime || 8;
+          this.chargeProgress = Math.min(1, this.chargeProgress + dt / stabilizationTime);
           if (this.chargeProgress >= 1) {
             this.onSectorVictory();
           }
         } else {
-          this.chargeProgress = Math.max(0, this.chargeProgress - dt * 2.4);
+          this.chargeProgress = 0;
         }
       }
 
@@ -2070,7 +2154,12 @@
     }
 
     allHearthsWarm() {
-      return this.forgeHearths.every((h) => h.temp >= h.minTemp);
+      const requiredIds = new Set();
+      for (const assembly of this.bellowsAssemblies) {
+        for (const id of assembly.hearthIds) requiredIds.add(id);
+      }
+      const requiredHearths = this.forgeHearths.filter((hearth) => requiredIds.has(hearth.id));
+      return requiredHearths.length > 0 && requiredHearths.every((hearth) => hearth.temp >= hearth.minTemp);
     }
 
     isBellowsReady(assembly) {
@@ -2204,6 +2293,7 @@
     }
 
     onSectorVictory() {
+      if (this.gameState !== "PLAYING") return;
       const lvl = LEVELS[this.levelIndex];
       const stars = this.moves <= lvl.par ? 3 : this.moves <= lvl.par + 4 ? 2 : 1;
       const prev = this.progress.completed[lvl.id];
@@ -2221,7 +2311,15 @@
           18
         );
       }
-      this.screen = "victory";
+      this.setGameState("WON");
+      this.syncHUD();
+    }
+
+    onSectorFailure(reason) {
+      if (this.gameState !== "PLAYING") return;
+      this.failureReason = reason;
+      this.sfx.playOverload();
+      this.setGameState("LOST");
       this.syncHUD();
     }
 
@@ -2258,6 +2356,8 @@
         this.drawVictoryOverlay(ctx);
       } else if (this.screen === "failure") {
         this.drawFailureOverlay(ctx);
+      } else if (this.screen === "paused") {
+        this.drawPauseOverlay(ctx);
       }
     }
 
@@ -3727,7 +3827,7 @@
       ctx.fillStyle = "#95abc7";
       ctx.font = "13px Segoe UI, sans-serif";
       ctx.fillText(
-        "Move with WASD / Arrows, press [E] or click conduits to route pressurized plasma.",
+        "Move with WASD / Arrows. Press [E] near a pump; P / ESC pauses, R restarts.",
         CANVAS_W / 2,
         py + 114
       );
@@ -3739,25 +3839,22 @@
       this.addCanvasButton(bx, py + 148, bw, bh, "START GAME", true, () => {
         this.sfx.ensure();
         this.sfx.playSurge();
-        this.screen = "playing";
-        this.syncHUD();
+        this.startGame();
       }, "menu_start");
 
       this.addCanvasButton(bx, py + 204, bw, bh, "LEVEL SELECTION", false, () => {
         this.sfx.ensure();
-        this.screen = "sectors";
+        this.openMenu("sectors");
       }, "menu_levels");
 
       this.addCanvasButton(bx, py + 260, bw, bh, "INSTRUCTIONS", false, () => {
         this.sfx.ensure();
-        this.screen = "manual";
+        this.openMenu("manual");
       }, "menu_instructions");
 
       this.addCanvasButton(bx, py + 316, bw, bh, "RESTART", false, () => {
         this.sfx.ensure();
-        this.loadLevel(0, true);
-        this.screen = "playing";
-        this.syncHUD();
+        this.restartLevel(0);
       }, "menu_restart");
     }
 
@@ -3829,15 +3926,13 @@
           w: cardW,
           h: cardH,
           onClick: () => {
-            this.loadLevel(idx, true);
-            this.screen = "playing";
-            this.syncHUD();
+            this.restartLevel(idx);
           }
         });
       });
 
       this.addCanvasButton(CANVAS_W / 2 - 90, py + ph - 62, 180, 38, "RETURN TO CONSOLE", false, () => {
-        this.screen = "playing";
+        this.closeMenu();
       });
     }
 
@@ -3867,28 +3962,53 @@
         ["MANUAL BELLOWS (PUMP)", "Press E / SPACE near Pump A or B to feed its linked hearths; actuators shift carriages."],
         ["PNEUMATIC BELLOWS (AUTO)", "Automatically inflates when energized by plasma, shifting its carriage along the rail."],
         ["OVERPASS & SURGES", "Cross-bridges isolate streams. Surges lock both pumps briefly; watch the warning."],
-        ["ROTATING SPOTLIGHT", "The moving cone reveals the playfield; objects outside its beam are darkened."]
+        ["ROTATING SPOTLIGHT", "The moving cone reveals the playfield; objects outside its beam are darkened."],
+        ["STABILIZE & SURVIVE", "Keep linked hearths above threshold until the stabilization bar completes. Cold hearths end the run."],
+        ["PAUSE & RESTART", "Press P or ESC to pause; press R to instantly restart the current sector."]
       ];
 
       ctx.textAlign = "left";
       items.forEach(([title, desc], i) => {
-        const iy = py + 76 + i * 49;
+        const iy = py + 70 + i * 40;
         ctx.fillStyle = "#141e2c";
         ctx.strokeStyle = "#243449";
-        this.roundRect(ctx, px + 28, iy, pw - 56, 40, 5, true, true);
+        this.roundRect(ctx, px + 28, iy, pw - 56, 38, 5, true, true);
 
         ctx.fillStyle = "#00e5ff";
         ctx.font = "bold 11px Consolas, monospace";
-        ctx.fillText(title, px + 42, iy + 16);
+        ctx.fillText(title, px + 42, iy + 15);
 
         ctx.fillStyle = "#bfd1e6";
         ctx.font = "12px Segoe UI, sans-serif";
-        ctx.fillText(desc, px + 42, iy + 32);
+        ctx.fillText(desc, px + 42, iy + 30);
       });
 
       this.addCanvasButton(CANVAS_W / 2 - 90, py + ph - 54, 180, 36, "CLOSE MANUAL", true, () => {
-        this.screen = "playing";
+        this.closeMenu();
       });
+    }
+
+    drawPauseOverlay(ctx) {
+      ctx.fillStyle = "rgba(5, 8, 13, 0.84)";
+      ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+      const pw = 400;
+      const ph = 250;
+      const px = (CANVAS_W - pw) / 2;
+      const py = (CANVAS_H - ph) / 2;
+      ctx.fillStyle = "#0e1722";
+      ctx.strokeStyle = "#00e5ff";
+      ctx.lineWidth = 2;
+      this.roundRect(ctx, px, py, pw, ph, 10, true, true);
+      ctx.textAlign = "center";
+      ctx.fillStyle = "#eaf7ff";
+      ctx.font = "bold 26px Consolas, monospace";
+      ctx.fillText("SYSTEM PAUSED", CANVAS_W / 2, py + 54);
+      ctx.fillStyle = "#9bb2cb";
+      ctx.font = "13px Segoe UI, sans-serif";
+      ctx.fillText("Simulation and surge timers are on hold.", CANVAS_W / 2, py + 84);
+      this.addCanvasButton(px + 32, py + 112, 160, 42, "RESUME", true, () => this.resumeGame());
+      this.addCanvasButton(px + 208, py + 112, 160, 42, "RESTART", false, () => this.restartLevel());
+      this.addCanvasButton(px + 120, py + 172, 160, 42, "MAIN MENU", false, () => this.setGameState("START"));
     }
 
     drawVictoryOverlay(ctx) {
@@ -3934,18 +4054,16 @@
       ctx.fillText(`CYCLES: ${this.moves}   //   PAR: ${lvl.par}`, CANVAS_W / 2, py + 158);
 
       this.addCanvasButton(px + 44, py + 196, 178, 42, "REPLAY SECTOR", false, () => {
-        this.loadLevel(this.levelIndex, true);
-        this.screen = "playing";
+        this.restartLevel();
       });
 
       if (isFinal) {
         this.addCanvasButton(px + 258, py + 196, 178, 42, "SECTOR SELECT", true, () => {
-          this.screen = "sectors";
+          this.openMenu("sectors");
         });
       } else {
         this.addCanvasButton(px + 258, py + 196, 178, 42, "NEXT SECTOR", true, () => {
-          this.loadLevel(this.levelIndex + 1, true);
-          this.screen = "playing";
+          this.restartLevel(this.levelIndex + 1);
         });
       }
     }
@@ -3966,16 +4084,21 @@
       ctx.textAlign = "center";
       ctx.fillStyle = "#ff6d82";
       ctx.font = "bold 18px Consolas, monospace";
-      ctx.fillText("TIME LIMIT REACHED", CANVAS_W / 2, py + 54);
+      ctx.fillText(this.failureReason === "cold" ? "HEARTH TEMPERATURE LOST" : "TIME LIMIT REACHED", CANVAS_W / 2, py + 54);
       ctx.fillStyle = "#b7cce3";
       ctx.font = "13px Segoe UI, sans-serif";
-      ctx.fillText("Reset the relay and balance the hearths sooner.", CANVAS_W / 2, py + 86);
+      ctx.fillText(
+        this.failureReason === "cold"
+          ? "A required hearth fell below its safe temperature."
+          : "Reset the relay and balance the hearths sooner.",
+        CANVAS_W / 2,
+        py + 86
+      );
       this.addCanvasButton(px + 38, py + 132, 170, 42, "RETRY LEVEL", true, () => {
-        this.loadLevel(this.levelIndex, true);
-        this.screen = "playing";
+        this.restartLevel();
       });
       this.addCanvasButton(px + 232, py + 132, 170, 42, "LEVEL DIRECTORY", false, () => {
-        this.screen = "sectors";
+        this.openMenu("sectors");
       });
     }
 
