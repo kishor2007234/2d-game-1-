@@ -701,8 +701,18 @@
         state: "idle", // 'idle' | 'compressing' | 'releasing'
         compression: 0, // 0 = expanded, 1 = compressed
         releaseGlow: 0, // 0..1 plasma surge along hearth conduits
+        airPressure: 100,
+        maxPressure: 100,
+        minFirePressure: 30,
+        fireCost: 35,
+        rechargeRate: 18,
         hearths: [210, 480, 750]
       };
+      this.forgeHearths = [
+        { id: 1, x: 210, temp: 78, minTemp: 40, maxTemp: 100, coolRate: 2.4 },
+        { id: 2, x: 480, temp: 72, minTemp: 40, maxTemp: 100, coolRate: 2.8 },
+        { id: 3, x: 750, temp: 75, minTemp: 40, maxTemp: 100, coolRate: 2.6 }
+      ];
 
       this.bindEvents();
       this.loadLevel(0, false);
@@ -854,6 +864,16 @@
         this.player.vx = 0;
         this.player.vy = 0;
         this.player.dir = DIR.E;
+      }
+      if (this.bellowsAssembly) {
+        this.bellowsAssembly.airPressure = this.bellowsAssembly.maxPressure;
+        this.bellowsAssembly.state = "idle";
+        this.bellowsAssembly.compression = 0;
+        this.bellowsAssembly.releaseGlow = 0;
+      }
+      if (this.forgeHearths) {
+        const starts = [78, 72, 75];
+        this.forgeHearths.forEach((h, i) => { h.temp = starts[i]; });
       }
       this.simulate(false);
       this.syncHUD();
@@ -1499,6 +1519,10 @@
         this.dom.status.textContent = "OVERLOAD";
         this.dom.status.classList.add("status-overload");
         this.dom.statusLamp.classList.add("warn");
+      } else if (!this.allHearthsWarm()) {
+        this.dom.status.textContent = "HEARTH COLD";
+        this.dom.status.classList.add("status-overload");
+        this.dom.statusLamp.classList.add("warn");
       } else if (this.sim.allSatisfied) {
         this.dom.status.textContent = this.screen === "victory" ? "STABILIZED" : "CHARGING";
         this.dom.status.classList.add("status-charging");
@@ -1602,9 +1626,9 @@
         this.updateBellowsAssembly(dt);
       }
 
-      // Stabilization charge meter
+      // Stabilization charge meter (requires all cores powered AND all hearths >= minTemp)
       if (this.screen === "playing") {
-        if (this.sim.allSatisfied) {
+        if (this.sim.allSatisfied && this.allHearthsWarm()) {
           this.chargeProgress = Math.min(1, this.chargeProgress + dt * 1.45);
           if (this.chargeProgress >= 1) {
             this.onSectorVictory();
@@ -1715,28 +1739,40 @@
       return circleCircleCollide(p.x, p.y, p.radius + 34, ba.x, ba.y, ba.radius);
     }
 
+    allHearthsWarm() {
+      return this.forgeHearths.every((h) => h.temp >= h.minTemp);
+    }
+
     activateBellowsAssembly() {
       const ba = this.bellowsAssembly;
       if (ba.state !== "idle") return;
+      if (ba.airPressure < ba.minFirePressure) {
+        this.sfx.playOverload();
+        return;
+      }
+      ba.airPressure = Math.max(0, ba.airPressure - ba.fireCost);
       ba.state = "compressing";
       this.sfx.playBellows(true);
     }
 
     updateBellowsAssembly(dt) {
       const ba = this.bellowsAssembly;
-      if (ba.state === "compressing") {
+      if (ba.state === "idle" && ba.airPressure < ba.maxPressure) {
+        ba.airPressure = Math.min(ba.maxPressure, ba.airPressure + ba.rechargeRate * dt);
+      } else if (ba.state === "compressing") {
         ba.compression = Math.min(1, ba.compression + dt * 4.5);
         if (ba.compression >= 1) {
           ba.state = "releasing";
           ba.releaseGlow = 1.0;
           this.sfx.playSurge();
-          // Spawn glowing plasma bursts at the bellows and all 3 forge hearths
-          for (const hx of ba.hearths) {
+          // Increase connected forge hearth temperatures & spawn plasma bursts
+          for (const h of this.forgeHearths) {
+            h.temp = Math.min(h.maxTemp, h.temp + 32);
             for (let i = 0; i < 10; i++) {
               const ang = -Math.PI * Math.random();
               const spd = 40 + Math.random() * 90;
               this.particles.push({
-                x: hx + (Math.random() - 0.5) * 20,
+                x: h.x + (Math.random() - 0.5) * 20,
                 y: CANVAS_H - 40,
                 vx: Math.cos(ang) * spd,
                 vy: Math.sin(ang) * spd,
@@ -1757,6 +1793,11 @@
       }
       if (ba.releaseGlow > 0) {
         ba.releaseGlow = Math.max(0, ba.releaseGlow - dt * 0.9);
+      }
+
+      // Gradually cool forge hearths over time
+      for (const h of this.forgeHearths) {
+        h.temp = Math.max(0, h.temp - h.coolRate * dt);
       }
     }
 
@@ -2871,17 +2912,78 @@
         ctx.stroke();
       }
 
+      // Air Bladder Pressure Ring & Readout
+      const pRatio = ba.airPressure / ba.maxPressure;
+      const canFire = ba.airPressure >= ba.minFirePressure;
+      ctx.strokeStyle = "#1b2838";
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(ba.x, ba.y, ba.radius + 5, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.strokeStyle = canFire ? "#00e5ff" : "#ff5c74";
+      ctx.beginPath();
+      ctx.arc(
+        ba.x,
+        ba.y,
+        ba.radius + 5,
+        -Math.PI / 2,
+        -Math.PI / 2 + Math.PI * 2 * pRatio
+      );
+      ctx.stroke();
+
+      ctx.fillStyle = canFire ? "#b8f6ff" : "#ff8a9c";
+      ctx.font = "bold 9px Consolas, monospace";
+      ctx.textAlign = "center";
+      ctx.fillText(`${Math.round(ba.airPressure)} PSI`, ba.x, ba.y + ba.radius + 16);
+
+      // Animated Temperature HUD Bars for each Forge Hearth
+      for (const h of this.forgeHearths) {
+        const bw = 54;
+        const bh = 8;
+        const bx = h.x - bw / 2;
+        const by = CANVAS_H - 68;
+        const tRatio = Math.max(0, Math.min(1, h.temp / h.maxTemp));
+        const minRatio = h.minTemp / h.maxTemp;
+        const cold = h.temp < h.minTemp;
+        const warnPulse = cold ? 0.55 + Math.sin(this.time * 10) * 0.45 : 1;
+
+        ctx.fillStyle = "rgba(8, 13, 20, 0.88)";
+        ctx.strokeStyle = cold ? `rgba(255, 61, 90, ${warnPulse})` : "#31455f";
+        ctx.lineWidth = 1.2;
+        this.roundRect(ctx, bx, by, bw, bh, 3, true, true);
+
+        ctx.fillStyle = cold ? "#ff3d5a" : h.temp > 70 ? "#ff9526" : "#ffbe59";
+        if (tRatio > 0.02) {
+          this.roundRect(ctx, bx + 1.5, by + 1.5, (bw - 3) * tRatio, bh - 3, 2, true, false);
+        }
+
+        // Minimum temperature threshold tick
+        const mx = bx + 1.5 + (bw - 3) * minRatio;
+        ctx.strokeStyle = "#ffffff";
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(mx, by - 1);
+        ctx.lineTo(mx, by + bh + 1);
+        ctx.stroke();
+
+        ctx.fillStyle = cold ? "#ff7a8e" : "#ffd69e";
+        ctx.font = "bold 9px Consolas, monospace";
+        ctx.textAlign = "center";
+        ctx.fillText(`${Math.round(h.temp)}°`, h.x, by - 5);
+      }
+
       // Proximity prompt when player is near Bellows Assembly
       if (this.screen === "playing" && this.isNearBellowsAssembly()) {
         ctx.fillStyle = "rgba(8, 16, 26, 0.9)";
-        ctx.strokeStyle = "#ff9526";
+        ctx.strokeStyle = canFire ? "#ff9526" : "#ff3d5a";
         ctx.lineWidth = 1.2;
-        this.roundRect(ctx, ba.x - 36, ba.y - 40, 72, 16, 3, true, true);
-        ctx.fillStyle = "#ffe0b2";
+        this.roundRect(ctx, ba.x - 42, ba.y - 44, 84, 16, 3, true, true);
+        ctx.fillStyle = canFire ? "#ffe0b2" : "#ff9aa8";
         ctx.font = "bold 9px Consolas, monospace";
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
-        ctx.fillText("[E / SPACE]", ba.x, ba.y - 32);
+        ctx.fillText(canFire ? "[E / SPACE]" : "RECHARGING", ba.x, ba.y - 36);
       }
       ctx.restore();
     }
