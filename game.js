@@ -607,14 +607,98 @@
       this.chargeProgress = 0; // 0 -> 1 when all cores satisfied
       this.surgeTimer = 0;
       this.hoverCell = null;
+      this.mousePos = { x: -1, y: -1 };
+      this.buttonHover = new Map();
       this.uiButtons = []; // interactive regions drawn on canvas overlays
       this.particles = [];
       this.time = 0;
       this.lastTs = 0;
 
+      // Controllable 2D Player Character & Sprite Sheet
+      this.keys = new Set();
+      this.player = {
+        x: 112,
+        y: 300,
+        vx: 0,
+        vy: 0,
+        speed: 215,
+        radius: 13,
+        dir: DIR.E,
+        walkPhase: 0,
+        moving: false
+      };
+      this.playerSprites = this.buildPlayerSpriteSheet();
+
       this.bindEvents();
       this.loadLevel(0, false);
       requestAnimationFrame((ts) => this.loop(ts));
+    }
+
+    buildPlayerSpriteSheet() {
+      // 4 directions (0:S, 1:W, 2:E, 3:N) x 4 frames (idle, stepL, idle, stepR)
+      const fw = 36;
+      const fh = 40;
+      const sheet = document.createElement("canvas");
+      sheet.width = fw * 4;
+      sheet.height = fh * 4;
+      const sctx = sheet.getContext("2d");
+
+      const dirOrder = [DIR.S, DIR.W, DIR.E, DIR.N];
+      for (let row = 0; row < 4; row++) {
+        const d = dirOrder[row];
+        for (let frame = 0; frame < 4; frame++) {
+          const ox = frame * fw + fw / 2;
+          const oy = row * fh + fh / 2;
+          const step = frame === 1 ? -1 : frame === 3 ? 1 : 0;
+          const bob = frame === 1 || frame === 3 ? -1.5 : 0;
+
+          sctx.save();
+          sctx.translate(ox, oy + bob);
+
+          // Boots
+          sctx.fillStyle = "#1a2433";
+          sctx.fillRect(-7, 8 + step * 2.5, 5, 6);
+          sctx.fillRect(2, 8 - step * 2.5, 5, 6);
+
+          // Armored industrial suit torso
+          sctx.fillStyle = "#2b3b52";
+          sctx.strokeStyle = "#5b7699";
+          sctx.lineWidth = 1.4;
+          this.roundRect(sctx, -9, -4, 18, 14, 4, true, true);
+
+          // Amber forge shoulder lamp / chest vent
+          sctx.fillStyle = "#ff9526";
+          sctx.fillRect(-3, 0, 6, 3);
+
+          // Arms
+          sctx.fillStyle = "#223044";
+          sctx.fillRect(-12, -2 - step * 2, 3.5, 9);
+          sctx.fillRect(8.5, -2 + step * 2, 3.5, 9);
+
+          // Helmet
+          sctx.fillStyle = "#374b66";
+          sctx.strokeStyle = "#7998bf";
+          sctx.lineWidth = 1.4;
+          this.roundRect(sctx, -8, -14, 16, 12, 5, true, true);
+
+          // Glowing cyan visor based on facing direction
+          sctx.fillStyle = "#00e5ff";
+          if (d === DIR.S) {
+            sctx.fillRect(-5, -9, 10, 4);
+          } else if (d === DIR.W) {
+            sctx.fillRect(-8, -9, 6, 4);
+          } else if (d === DIR.E) {
+            sctx.fillRect(2, -9, 6, 4);
+          } else {
+            // Facing North: back of helmet vent
+            sctx.fillStyle = "#ff9526";
+            sctx.fillRect(-3, -10, 6, 3);
+          }
+
+          sctx.restore();
+        }
+      }
+      return { canvas: sheet, fw, fh };
     }
 
     loadProgress() {
@@ -689,6 +773,13 @@
       }
 
       this.computeLayout();
+      if (this.player) {
+        this.player.x = 112;
+        this.player.y = CANVAS_H / 2;
+        this.player.vx = 0;
+        this.player.vy = 0;
+        this.player.dir = DIR.E;
+      }
       this.simulate(false);
       this.syncHUD();
       if (keepScreen && this.screen === "victory") {
@@ -1157,6 +1248,7 @@
     bindEvents() {
       this.canvas.addEventListener("mousemove", (e) => {
         const pt = this.canvasPoint(e.clientX, e.clientY);
+        this.mousePos = pt;
         if (this.screen === "playing") {
           this.hoverCell = this.cellFromPoint(pt.x, pt.y);
           this.canvas.style.cursor = this.hoverCell ? "pointer" : "default";
@@ -1171,6 +1263,7 @@
 
       this.canvas.addEventListener("mouseleave", () => {
         this.hoverCell = null;
+        this.mousePos = { x: -1, y: -1 };
       });
 
       this.canvas.addEventListener("click", (e) => {
@@ -1200,8 +1293,30 @@
         }
       });
 
+      window.addEventListener("keyup", (e) => {
+        this.keys.delete(e.key.toLowerCase());
+        this.keys.delete(e.key);
+      });
+
+      window.addEventListener("blur", () => {
+        this.keys.clear();
+      });
+
       window.addEventListener("keydown", (e) => {
-        if (e.key === " ") {
+        if (
+          ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key)
+        ) {
+          e.preventDefault();
+        }
+        this.keys.add(e.key.toLowerCase());
+        this.keys.add(e.key);
+
+        if (e.key === "e" || e.key === "E") {
+          if (this.screen === "playing") {
+            const near = this.getNearestInteractiveCell();
+            if (near) this.handleBoardClick(near.r, near.c, e.shiftKey);
+          }
+        } else if (e.key === " ") {
           e.preventDefault();
           if (this.screen === "title") {
             this.screen = "playing";
@@ -1399,6 +1514,10 @@
         this.surgeTimer = Math.max(0, this.surgeTimer - dt * 1.4);
       }
 
+      if (this.screen === "playing") {
+        this.updatePlayer(dt);
+      }
+
       // Stabilization charge meter
       if (this.screen === "playing") {
         if (this.sim.allSatisfied) {
@@ -1424,6 +1543,91 @@
         p.vx *= 0.96;
         p.vy *= 0.96;
       }
+
+      // Smooth hover animation lerps for canvas UI buttons
+      for (const [id, val] of this.buttonHover.entries()) {
+        const hovered = this.uiButtons.some(
+          (b) =>
+            b.id === id &&
+            this.mousePos.x >= b.x &&
+            this.mousePos.x <= b.x + b.w &&
+            this.mousePos.y >= b.y &&
+            this.mousePos.y <= b.y + b.h
+        );
+        const target = hovered ? 1 : 0;
+        this.buttonHover.set(id, val + (target - val) * Math.min(1, dt * 14));
+      }
+    }
+
+    updatePlayer(dt) {
+      const p = this.player;
+      let ix = 0;
+      let iy = 0;
+      if (this.keys.has("w") || this.keys.has("ArrowUp")) iy -= 1;
+      if (this.keys.has("s") || this.keys.has("ArrowDown")) iy += 1;
+      if (this.keys.has("a") || this.keys.has("ArrowLeft")) ix -= 1;
+      if (this.keys.has("d") || this.keys.has("ArrowRight")) ix += 1;
+
+      if (ix !== 0 || iy !== 0) {
+        const len = Math.hypot(ix, iy);
+        ix /= len;
+        iy /= len;
+        p.moving = true;
+        p.walkPhase += dt * 11;
+        if (Math.abs(ix) >= Math.abs(iy)) {
+          p.dir = ix > 0 ? DIR.E : DIR.W;
+        } else {
+          p.dir = iy > 0 ? DIR.S : DIR.N;
+        }
+      } else {
+        p.moving = false;
+        p.walkPhase = 0;
+      }
+
+      const accel = 16;
+      p.vx += (ix * p.speed - p.vx) * Math.min(1, dt * accel);
+      p.vy += (iy * p.speed - p.vy) * Math.min(1, dt * accel);
+
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+
+      // Keep player inside substation relay trench playable boundaries
+      const minX = 88 + p.radius;
+      const maxX = CANVAS_W - 88 - p.radius;
+      const minY = 44 + p.radius;
+      const maxY = CANVAS_H - 48 - p.radius;
+      if (p.x < minX) { p.x = minX; p.vx = 0; }
+      if (p.x > maxX) { p.x = maxX; p.vx = 0; }
+      if (p.y < minY) { p.y = minY; p.vy = 0; }
+      if (p.y > maxY) { p.y = maxY; p.vy = 0; }
+    }
+
+    getNearestInteractiveCell() {
+      const { tileSize, originX, originY } = this.layout;
+      const p = this.player;
+      let best = null;
+      let bestDist = tileSize * 0.95;
+
+      for (let r = 0; r < this.rows; r++) {
+        for (let c = 0; c < this.cols; c++) {
+          const eff = this.getEffectiveTile(r, c);
+          const interactive =
+            eff &&
+            ((!eff.fixed && BASE_PORTS[eff.type]) ||
+              (eff.type === "actuator" && eff.mode === "manual") ||
+              eff.type === "emitter" ||
+              (eff._actuator && eff._actuator.mode === "manual"));
+          if (!interactive) continue;
+          const cx = originX + (c + 0.5) * tileSize;
+          const cy = originY + (r + 0.5) * tileSize;
+          const d = Math.hypot(p.x - cx, p.y - cy);
+          if (d < bestDist) {
+            bestDist = d;
+            best = { r, c };
+          }
+        }
+      }
+      return best;
     }
 
     onSectorVictory() {
@@ -1457,8 +1661,10 @@
       this.uiButtons = [];
 
       this.drawIndustrialBackdrop(ctx);
+      this.drawSubstationTrench(ctx);
       this.drawSideManifolds(ctx);
       this.drawGridBoard(ctx);
+      this.drawPlayer(ctx);
       this.drawParticles(ctx);
       this.drawBottomDirective(ctx);
 
@@ -2349,82 +2555,275 @@
       }
     }
 
+    drawSubstationTrench(ctx) {
+      // Metallic grated trench floor
+      ctx.save();
+      ctx.fillStyle = "#0b1119";
+      ctx.fillRect(84, 38, CANVAS_W - 168, CANVAS_H - 80);
+
+      // Grated steel floor tiles
+      ctx.strokeStyle = "rgba(58, 82, 112, 0.16)";
+      ctx.lineWidth = 1;
+      for (let x = 96; x < CANVAS_W - 96; x += 48) {
+        ctx.beginPath();
+        ctx.moveTo(x, 40);
+        ctx.lineTo(x, CANVAS_H - 44);
+        ctx.stroke();
+      }
+      for (let y = 52; y < CANVAS_H - 48; y += 48) {
+        ctx.beginPath();
+        ctx.moveTo(86, y);
+        ctx.lineTo(CANVAS_W - 86, y);
+        ctx.stroke();
+      }
+
+      // Top & bottom industrial trench walls
+      const wallGrad = ctx.createLinearGradient(0, 14, 0, 42);
+      wallGrad.addColorStop(0, "#1c2736");
+      wallGrad.addColorStop(1, "#0f1620");
+      ctx.fillStyle = wallGrad;
+      ctx.fillRect(84, 14, CANVAS_W - 168, 26);
+      ctx.fillRect(84, CANVAS_H - 44, CANVAS_W - 168, 22);
+
+      // Overhead & lower glowing blue plasma pipes
+      ctx.strokeStyle = "#00e5ff";
+      ctx.shadowColor = "#00e5ff";
+      ctx.shadowBlur = 10;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(94, 26);
+      ctx.lineTo(CANVAS_W - 94, 26);
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+
+      // Forge hearths (orange molten vents) along trench walls
+      const hearthXs = [210, 480, 750];
+      const pulse = Math.sin(this.time * 3.4) * 0.15 + 0.85;
+      for (const hx of hearthXs) {
+        // Upper electrical relay cabinet
+        ctx.fillStyle = "#16202e";
+        ctx.strokeStyle = "#31455f";
+        ctx.lineWidth = 1.4;
+        this.roundRect(ctx, hx - 28, 15, 56, 20, 3, true, true);
+        ctx.fillStyle = Math.sin(this.time * 5 + hx) > 0 ? "#00e5ff" : "#0b4354";
+        ctx.fillRect(hx - 18, 21, 6, 4);
+        ctx.fillStyle = "#ff9526";
+        ctx.fillRect(hx + 10, 21, 6, 4);
+
+        // Lower forge hearth glow
+        const fg = ctx.createRadialGradient(hx, CANVAS_H - 36, 2, hx, CANVAS_H - 36, 56);
+        fg.addColorStop(0, `rgba(255, 149, 38, ${0.42 * pulse})`);
+        fg.addColorStop(1, "rgba(255, 149, 38, 0)");
+        ctx.fillStyle = fg;
+        ctx.fillRect(hx - 56, CANVAS_H - 92, 112, 60);
+
+        ctx.fillStyle = "#2b1c12";
+        ctx.strokeStyle = "#ff9526";
+        ctx.lineWidth = 1.5;
+        this.roundRect(ctx, hx - 22, CANVAS_H - 42, 44, 14, 3, true, true);
+        ctx.fillStyle = `rgba(255, 178, 77, ${0.85 * pulse})`;
+        ctx.fillRect(hx - 14, CANVAS_H - 38, 28, 6);
+      }
+
+      // Blue & orange ambient corner lighting
+      const blueAmb = ctx.createRadialGradient(120, 80, 10, 120, 80, 220);
+      blueAmb.addColorStop(0, "rgba(0, 229, 255, 0.08)");
+      blueAmb.addColorStop(1, "rgba(0, 229, 255, 0)");
+      ctx.fillStyle = blueAmb;
+      ctx.fillRect(84, 38, 260, 220);
+      ctx.restore();
+    }
+
+    drawPlayer(ctx) {
+      if (this.screen !== "playing") return;
+      const p = this.player;
+      const { canvas: sheet, fw, fh } = this.playerSprites;
+      const dirRow = p.dir === DIR.S ? 0 : p.dir === DIR.W ? 1 : p.dir === DIR.E ? 2 : 3;
+      const frameCol = p.moving ? Math.floor(p.walkPhase) % 4 : 0;
+
+      ctx.save();
+      // Ground shadow
+      ctx.fillStyle = "rgba(0, 0, 0, 0.45)";
+      ctx.beginPath();
+      ctx.ellipse(p.x, p.y + 14, 12, 5, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Draw sprite frame
+      ctx.drawImage(
+        sheet,
+        frameCol * fw,
+        dirRow * fh,
+        fw,
+        fh,
+        Math.round(p.x - fw / 2),
+        Math.round(p.y - fh / 2),
+        fw,
+        fh
+      );
+
+      // Proximity interaction prompt
+      const near = this.getNearestInteractiveCell();
+      if (near) {
+        ctx.fillStyle = "rgba(8, 16, 26, 0.88)";
+        ctx.strokeStyle = "#00e5ff";
+        ctx.lineWidth = 1.2;
+        this.roundRect(ctx, p.x - 14, p.y - 34, 28, 15, 3, true, true);
+        ctx.fillStyle = "#e0fcff";
+        ctx.font = "bold 9px Consolas, monospace";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText("[E]", p.x, p.y - 26.5);
+      }
+      ctx.restore();
+    }
+
     // -----------------------------------------------------------------------
     // IN-CANVAS OVERLAYS
     // -----------------------------------------------------------------------
-    addCanvasButton(x, y, w, h, label, accent, onClick) {
+    addCanvasButton(x, y, w, h, label, accent, onClick, id = label) {
+      if (!this.buttonHover.has(id)) {
+        this.buttonHover.set(id, 0);
+      }
+      const hv = this.buttonHover.get(id) || 0;
+      const lift = hv * -2.5;
+
       const ctx = this.ctx;
       ctx.save();
-      ctx.fillStyle = accent ? "#133242" : "#182230";
-      ctx.strokeStyle = accent ? "#00e5ff" : "#3a4f6b";
-      ctx.lineWidth = 1.8;
-      if (accent) {
-        ctx.shadowColor = "rgba(0, 229, 255, 0.35)";
-        ctx.shadowBlur = 12;
+      ctx.translate(0, lift);
+      ctx.fillStyle = accent
+        ? hv > 0.2
+          ? "#174256"
+          : "#133242"
+        : hv > 0.2
+          ? "#213044"
+          : "#182230";
+      ctx.strokeStyle = accent
+        ? "#00e5ff"
+        : hv > 0.2
+          ? "#72d8ff"
+          : "#3a4f6b";
+      ctx.lineWidth = 1.8 + hv * 0.8;
+      if (accent || hv > 0.05) {
+        ctx.shadowColor = accent
+          ? `rgba(0, 229, 255, ${0.32 + hv * 0.45})`
+          : `rgba(114, 216, 255, ${hv * 0.35})`;
+        ctx.shadowBlur = 10 + hv * 10;
       }
       this.roundRect(ctx, x, y, w, h, 6, true, true);
       ctx.shadowBlur = 0;
 
-      ctx.fillStyle = accent ? "#e3fbff" : "#dbe6f2";
+      // Subtle top highlight sweep on hover
+      if (hv > 0.05) {
+        ctx.fillStyle = `rgba(255, 255, 255, ${hv * 0.08})`;
+        this.roundRect(ctx, x + 2, y + 2, w - 4, h * 0.42, 4, true, false);
+      }
+
+      ctx.fillStyle = accent || hv > 0.4 ? "#e8fcff" : "#dbe6f2";
       ctx.font = "bold 13px Consolas, monospace";
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.fillText(label, x + w / 2, y + h / 2 + 1);
       ctx.restore();
 
-      this.uiButtons.push({ x, y, w, h, onClick });
+      this.uiButtons.push({ id, x, y, w, h, onClick });
     }
 
     drawTitleOverlay(ctx) {
-      ctx.fillStyle = "rgba(5, 8, 13, 0.84)";
+      // Futuristic industrial background with glowing plasma pipes & forge lighting
+      ctx.fillStyle = "rgba(5, 8, 13, 0.88)";
       ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
 
-      const pw = 580;
-      const ph = 350;
+      const pulse = Math.sin(this.time * 2.6) * 0.5 + 0.5;
+      // Left cyan plasma pipe & right amber forge glow
+      const leftGlow = ctx.createRadialGradient(120, 300, 10, 120, 300, 260);
+      leftGlow.addColorStop(0, `rgba(0, 229, 255, ${0.14 + pulse * 0.06})`);
+      leftGlow.addColorStop(1, "rgba(0, 229, 255, 0)");
+      ctx.fillStyle = leftGlow;
+      ctx.fillRect(0, 0, 420, CANVAS_H);
+
+      const rightGlow = ctx.createRadialGradient(CANVAS_W - 120, 340, 10, CANVAS_W - 120, 340, 260);
+      rightGlow.addColorStop(0, `rgba(255, 149, 38, ${0.14 + (1 - pulse) * 0.06})`);
+      rightGlow.addColorStop(1, "rgba(255, 149, 38, 0)");
+      ctx.fillStyle = rightGlow;
+      ctx.fillRect(CANVAS_W - 420, 0, 420, CANVAS_H);
+
+      // Decorative glowing plasma pipes framing the menu
+      ctx.save();
+      ctx.strokeStyle = "#00e5ff";
+      ctx.shadowColor = "#00e5ff";
+      ctx.shadowBlur = 12;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(40, 80);
+      ctx.lineTo(140, 80);
+      ctx.lineTo(140, 520);
+      ctx.lineTo(40, 520);
+      ctx.stroke();
+
+      ctx.strokeStyle = "#ff9526";
+      ctx.shadowColor = "#ff9526";
+      ctx.beginPath();
+      ctx.moveTo(CANVAS_W - 40, 80);
+      ctx.lineTo(CANVAS_W - 140, 80);
+      ctx.lineTo(CANVAS_W - 140, 520);
+      ctx.lineTo(CANVAS_W - 40, 520);
+      ctx.stroke();
+      ctx.restore();
+
+      const pw = 560;
+      const ph = 400;
       const px = (CANVAS_W - pw) / 2;
       const py = (CANVAS_H - ph) / 2;
 
-      ctx.fillStyle = "#0e1520";
+      ctx.fillStyle = "#0d141f";
       ctx.strokeStyle = "#2d435e";
       ctx.lineWidth = 2;
-      this.roundRect(ctx, px, py, pw, ph, 10, true, true);
+      this.roundRect(ctx, px, py, pw, ph, 12, true, true);
 
       ctx.textAlign = "center";
       ctx.fillStyle = "#00e5ff";
       ctx.font = "bold 12px Consolas, monospace";
-      ctx.fillText("INDUSTRIAL PLASMA ROUTING PUZZLE // 10 SECTORS", CANVAS_W / 2, py + 44);
+      ctx.fillText("SUBSTATION RELAY TRENCH // 10 SECTORS", CANVAS_W / 2, py + 40);
 
-      ctx.fillStyle = "#f0f7ff";
+      ctx.fillStyle = "#f2f8ff";
       ctx.font = "bold 30px Consolas, monospace";
-      ctx.fillText("PLASMA-CONDUIT BELLOWS", CANVAS_W / 2, py + 84);
+      ctx.fillText("PLASMA-CONDUIT BELLOWS", CANVAS_W / 2, py + 80);
 
       ctx.fillStyle = "#95abc7";
-      ctx.font = "14px Segoe UI, sans-serif";
-      const lines = [
-        "Route pressurized Cyan & Amber plasma from Emitters to Reactor Cores.",
-        "Plasma loses 1 PSI per conduit tile — align Inline Bellows to re-pressurize,",
-        "and pump Manual & Pneumatic Bellows Actuators to shift sliding carriages."
-      ];
-      lines.forEach((line, idx) => {
-        ctx.fillText(line, CANVAS_W / 2, py + 132 + idx * 24);
-      });
+      ctx.font = "13px Segoe UI, sans-serif";
+      ctx.fillText(
+        "Move with WASD / Arrows, press [E] or click conduits to route pressurized plasma.",
+        CANVAS_W / 2,
+        py + 114
+      );
 
-      // Mini feature legend pills
-      ctx.font = "11px Consolas, monospace";
-      ctx.fillStyle = "#70e9ff";
-      ctx.fillText("[CLICK] ROTATE / PUMP   [R-CLICK] ROTATE CCW   [SPACE] BELLOWS SURGE", CANVAS_W / 2, py + 230);
+      const bw = 260;
+      const bh = 42;
+      const bx = CANVAS_W / 2 - bw / 2;
 
-      this.addCanvasButton(CANVAS_W / 2 - 195, py + 266, 185, 44, "ENGAGE MANIFOLD", true, () => {
+      this.addCanvasButton(bx, py + 148, bw, bh, "START GAME", true, () => {
         this.sfx.ensure();
         this.sfx.playSurge();
         this.screen = "playing";
         this.syncHUD();
-      });
+      }, "menu_start");
 
-      this.addCanvasButton(CANVAS_W / 2 + 10, py + 266, 185, 44, "SELECT SECTOR", false, () => {
+      this.addCanvasButton(bx, py + 204, bw, bh, "LEVEL SELECTION", false, () => {
         this.sfx.ensure();
         this.screen = "sectors";
-      });
+      }, "menu_levels");
+
+      this.addCanvasButton(bx, py + 260, bw, bh, "INSTRUCTIONS", false, () => {
+        this.sfx.ensure();
+        this.screen = "manual";
+      }, "menu_instructions");
+
+      this.addCanvasButton(bx, py + 316, bw, bh, "RESTART", false, () => {
+        this.sfx.ensure();
+        this.loadLevel(0, true);
+        this.screen = "playing";
+        this.syncHUD();
+      }, "menu_restart");
     }
 
     drawSectorsOverlay(ctx) {
