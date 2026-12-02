@@ -121,12 +121,13 @@
       rows: 3,
       par: 8,
       timeLimit: 180,
-      surgeInterval: 34,
+      playerSpeed: 195,
+      surgeInterval: 40,
       hearths: [
-        { id: 1, x: 340, temp: 58, minTemp: 42, maxTemp: 100, coolRate: 2.6 },
-        { id: 2, x: 620, temp: 54, minTemp: 42, maxTemp: 100, coolRate: 2.8 }
+        { id: 1, x: 340, temp: 62, minTemp: 42, maxTemp: 100, coolRate: 2.1 },
+        { id: 2, x: 620, temp: 60, minTemp: 42, maxTemp: 100, coolRate: 2.2 }
       ],
-      bellows: [{ id: "A", x: 132, y: 504, hearthIds: [1, 2] }],
+      bellows: [{ id: "A", x: 132, y: 504, hearthIds: [1, 2], rechargeRate: 26 }],
       tutorial: [
         "MOVE WITH WASD / ARROWS. Reach the bellows and press E or SPACE to compress air.",
         "One pulse feeds both hearths. Watch temperature, wait for PSI to recharge, and route cyan plasma to the core.",
@@ -152,17 +153,18 @@
       cols: 8,
       rows: 5,
       par: 10,
-      timeLimit: 105,
-      surgeInterval: 13,
+      timeLimit: 110,
+      playerSpeed: 235,
+      surgeInterval: 18,
       hearths: [
-        { id: 1, x: 250, temp: 54, minTemp: 42, maxTemp: 100, coolRate: 5.2 },
-        { id: 2, x: 370, temp: 52, minTemp: 42, maxTemp: 100, coolRate: 5.5 },
-        { id: 3, x: 590, temp: 54, minTemp: 42, maxTemp: 100, coolRate: 5.2 },
-        { id: 4, x: 710, temp: 52, minTemp: 42, maxTemp: 100, coolRate: 5.5 }
+        { id: 1, x: 250, temp: 60, minTemp: 42, maxTemp: 100, coolRate: 3.8 },
+        { id: 2, x: 370, temp: 58, minTemp: 42, maxTemp: 100, coolRate: 4.0 },
+        { id: 3, x: 590, temp: 60, minTemp: 42, maxTemp: 100, coolRate: 3.8 },
+        { id: 4, x: 710, temp: 58, minTemp: 42, maxTemp: 100, coolRate: 4.0 }
       ],
       bellows: [
-        { id: "A", x: 132, y: 504, hearthIds: [1, 2] },
-        { id: "B", x: 828, y: 504, hearthIds: [3, 4] }
+        { id: "A", x: 132, y: 504, hearthIds: [1, 2], rechargeRate: 12, fireCost: 42 },
+        { id: "B", x: 828, y: 504, hearthIds: [3, 4], rechargeRate: 12, fireCost: 42 }
       ],
       tiles: [
         { r: 2, c: 1, type: "block" },
@@ -511,7 +513,11 @@
   class SoundFX {
     constructor() {
       this.ctx = null;
+      this.masterGain = null;
       this.enabled = true;
+      this.volume = 0.38;
+      this.musicTimer = null;
+      this.musicStep = 0;
     }
 
     ensure() {
@@ -520,11 +526,70 @@
         const AudioCtx = window.AudioContext || window.webkitAudioContext;
         if (!AudioCtx) return null;
         this.ctx = new AudioCtx();
+        this.masterGain = this.ctx.createGain();
+        this.masterGain.gain.value = this.volume;
+        this.masterGain.connect(this.ctx.destination);
       }
       if (this.ctx.state === "suspended") {
         this.ctx.resume().catch(() => {});
       }
+      this.startMusic();
       return this.ctx;
+    }
+
+    setVolume(value) {
+      this.volume = Math.max(0, Math.min(1, value));
+      if (this.masterGain && this.ctx) {
+        this.masterGain.gain.setTargetAtTime(this.enabled ? this.volume : 0, this.ctx.currentTime, 0.035);
+      }
+      if (this.enabled && this.volume > 0) this.startMusic();
+    }
+
+    setEnabled(enabled) {
+      this.enabled = enabled;
+      if (this.ctx && this.masterGain) {
+        this.masterGain.gain.setTargetAtTime(enabled ? this.volume : 0, this.ctx.currentTime, 0.035);
+      }
+      if (enabled) {
+        this.ensure();
+      } else if (this.musicTimer !== null) {
+        window.clearTimeout(this.musicTimer);
+        this.musicTimer = null;
+      }
+    }
+
+    startMusic() {
+      if (!this.ctx || !this.enabled || this.volume <= 0 || this.musicTimer !== null) return;
+      const notes = [110, 164.81, 196, 146.83, 220, 174.61, 130.81, 164.81];
+      const scheduleStep = () => {
+        this.musicTimer = null;
+        if (!this.ctx || !this.enabled || this.volume <= 0 || this.ctx.state === "closed") return;
+        const now = this.ctx.currentTime;
+        const base = notes[this.musicStep % notes.length];
+        this.musicStep++;
+        this.playMusicNote(base, now, 0.023, 0.42, "triangle");
+        if (this.musicStep % 2 === 0) {
+          this.playMusicNote(base * 2, now + 0.035, 0.008, 0.28, "sine");
+        }
+        this.musicTimer = window.setTimeout(scheduleStep, 440);
+      };
+      scheduleStep();
+    }
+
+    playMusicNote(frequency, start, level, duration, type) {
+      const osc = this.ctx.createOscillator();
+      const tone = this.ctx.createBiquadFilter();
+      const envelope = this.ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(frequency, start);
+      tone.type = "lowpass";
+      tone.frequency.setValueAtTime(720, start);
+      envelope.gain.setValueAtTime(0.001, start);
+      envelope.gain.linearRampToValueAtTime(level, start + 0.045);
+      envelope.gain.exponentialRampToValueAtTime(0.001, start + duration);
+      osc.connect(tone).connect(envelope).connect(this.masterGain);
+      osc.start(start);
+      osc.stop(start + duration + 0.02);
     }
 
     playRotate() {
@@ -538,9 +603,25 @@
       osc.frequency.exponentialRampToValueAtTime(140, now + 0.055);
       gain.gain.setValueAtTime(0.11, now);
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
-      osc.connect(gain).connect(ctx.destination);
+      osc.connect(gain).connect(this.masterGain);
       osc.start(now);
       osc.stop(now + 0.065);
+    }
+
+    playButton() {
+      const ctx = this.ensure();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(720, now);
+      osc.frequency.exponentialRampToValueAtTime(460, now + 0.045);
+      gain.gain.setValueAtTime(0.035, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.055);
+      osc.connect(gain).connect(this.masterGain);
+      osc.start(now);
+      osc.stop(now + 0.06);
     }
 
     playBellows(expanding) {
@@ -567,7 +648,7 @@
       const gain = ctx.createGain();
       gain.gain.setValueAtTime(0.14, now);
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
-      noise.connect(filter).connect(gain).connect(ctx.destination);
+      noise.connect(filter).connect(gain).connect(this.masterGain);
       noise.start(now);
 
       // Mechanical clunk
@@ -578,9 +659,32 @@
       osc.frequency.exponentialRampToValueAtTime(52, now + 0.09);
       thump.gain.setValueAtTime(0.14, now);
       thump.gain.exponentialRampToValueAtTime(0.001, now + 0.095);
-      osc.connect(thump).connect(ctx.destination);
+      osc.connect(thump).connect(this.masterGain);
       osc.start(now);
       osc.stop(now + 0.1);
+    }
+
+    playFire() {
+      const ctx = this.ensure();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+      const length = Math.floor(ctx.sampleRate * 0.24);
+      const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < length; i++) {
+        data[i] = (Math.random() * 2 - 1) * (1 - i / length);
+      }
+      const noise = ctx.createBufferSource();
+      const filter = ctx.createBiquadFilter();
+      const gain = ctx.createGain();
+      noise.buffer = buffer;
+      filter.type = "bandpass";
+      filter.frequency.setValueAtTime(1100 + Math.random() * 900, now);
+      filter.Q.value = 0.8;
+      gain.gain.setValueAtTime(0.018, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+      noise.connect(filter).connect(gain).connect(this.masterGain);
+      noise.start(now);
     }
 
     playSurge() {
@@ -600,7 +704,7 @@
 
       gain.gain.setValueAtTime(0.09, now);
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.29);
-      osc.connect(lp).connect(gain).connect(ctx.destination);
+      osc.connect(lp).connect(gain).connect(this.masterGain);
       osc.start(now);
       osc.stop(now + 0.3);
     }
@@ -616,7 +720,7 @@
       osc.frequency.exponentialRampToValueAtTime(783.99, now + 0.11);
       gain.gain.setValueAtTime(0.11, now);
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
-      osc.connect(gain).connect(ctx.destination);
+      osc.connect(gain).connect(this.masterGain);
       osc.start(now);
       osc.stop(now + 0.24);
     }
@@ -633,7 +737,7 @@
       osc.frequency.setValueAtTime(118, now + 0.12);
       gain.gain.setValueAtTime(0.09, now);
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
-      osc.connect(gain).connect(ctx.destination);
+      osc.connect(gain).connect(this.masterGain);
       osc.start(now);
       osc.stop(now + 0.23);
     }
@@ -652,7 +756,7 @@
         gain.gain.setValueAtTime(0.001, t);
         gain.gain.linearRampToValueAtTime(0.12, t + 0.02);
         gain.gain.exponentialRampToValueAtTime(0.001, t + 0.36);
-        osc.connect(gain).connect(ctx.destination);
+        osc.connect(gain).connect(this.masterGain);
         osc.start(t);
         osc.stop(t + 0.38);
       });
@@ -691,6 +795,8 @@
         btnUndo: document.getElementById("btnUndo"),
         btnReset: document.getElementById("btnReset"),
         btnAudio: document.getElementById("btnAudio"),
+        audioVolume: document.getElementById("audioVolume"),
+        audioVolumeValue: document.getElementById("audioVolumeValue"),
         btnHelp: document.getElementById("btnHelp")
       };
 
@@ -881,7 +987,7 @@
         airPressure: 100,
         maxPressure: 100,
         minFirePressure: 30,
-        fireCost: 35,
+        fireCost: spec.fireCost || 35,
         rechargeRate: spec.rechargeRate || 18,
         energyFlow: 0
       }));
@@ -939,6 +1045,7 @@
 
       this.computeLayout();
       if (this.player) {
+        this.player.speed = lvl.playerSpeed || 215;
         this.player.x = 112;
         this.player.y = CANVAS_H / 2;
         this.player.vx = 0;
@@ -1470,6 +1577,7 @@
         if (this.screen !== "playing") {
           for (const b of this.uiButtons) {
             if (pt.x >= b.x && pt.x <= b.x + b.w && pt.y >= b.y && pt.y <= b.y + b.h) {
+              this.sfx.playButton();
               b.onClick();
               return;
             }
@@ -1592,20 +1700,32 @@
         this.screen = "playing";
       });
       this.dom.btnAudio.addEventListener("click", () => this.toggleAudio());
+      document.querySelector(".control-deck").addEventListener("click", (e) => {
+        if (e.target.closest(".ind-btn") && e.target.closest(".ind-btn") !== this.dom.btnAudio) {
+          this.sfx.playButton();
+        }
+      }, true);
+      this.dom.audioVolume.addEventListener("input", () => {
+        const volume = Number(this.dom.audioVolume.value);
+        this.sfx.setVolume(volume / 100);
+        this.dom.audioVolumeValue.value = `${volume}%`;
+        this.dom.audioVolumeValue.textContent = `${volume}%`;
+      });
       this.dom.btnHelp.addEventListener("click", () => {
         this.screen = this.screen === "manual" ? "playing" : "manual";
       });
     }
 
     toggleAudio() {
-      this.sfx.enabled = !this.sfx.enabled;
-      const led = this.dom.btnAudio.querySelector(".btn-led");
+      const enabled = !this.sfx.enabled;
+      if (!enabled) this.sfx.playButton();
+      this.sfx.setEnabled(enabled);
+      if (enabled) this.sfx.playButton();
       if (this.sfx.enabled) {
         this.dom.btnAudio.innerHTML = `<span class="btn-led active"></span>AUDIO: ON`;
       } else {
         this.dom.btnAudio.innerHTML = `<span class="btn-led"></span>AUDIO: OFF`;
       }
-      if (led) void led;
     }
 
     syncHUD() {
@@ -1824,6 +1944,9 @@
       }
 
       // Particles
+      if (this.particles.length > 240) {
+        this.particles.splice(0, this.particles.length - 240);
+      }
       for (let i = this.particles.length - 1; i >= 0; i--) {
         const p = this.particles[i];
         p.life -= dt;
@@ -1834,7 +1957,7 @@
         p.x += p.vx * dt;
         p.y += p.vy * dt;
         p.vx *= 0.96;
-        p.vy *= 0.96;
+        p.vy = p.vy * 0.96 - (p.kind === "ember" ? 9 * dt : 0);
       }
 
       // Smooth hover animation lerps for canvas UI buttons
@@ -2013,6 +2136,7 @@
               });
             }
           }
+          if (connectedHearths.length > 0) this.sfx.playFire();
         }
       } else if (ba.state === "releasing") {
         ba.compression = Math.max(0, ba.compression - dt * 2.4);
@@ -2031,6 +2155,23 @@
       for (const hearth of this.forgeHearths) {
         hearth.temp = Math.max(0, hearth.temp - hearth.coolRate * dt);
         hearth.pressure = Math.max(0, hearth.pressure - 7 * dt);
+        if (hearth.temp > 35) {
+          hearth.emberTimer = (hearth.emberTimer || 0) + dt;
+          if (hearth.emberTimer >= 0.28) {
+            hearth.emberTimer %= 0.28;
+            this.particles.push({
+              x: hearth.x + (Math.random() - 0.5) * 24,
+              y: CANVAS_H - 42,
+              vx: (Math.random() - 0.5) * 18,
+              vy: -24 - Math.random() * 26,
+              life: 0.42 + Math.random() * 0.28,
+              maxLife: 0.7,
+              size: 1 + Math.random() * 1.8,
+              color: Math.random() > 0.5 ? "#ffb347" : "#ff6d2e",
+              kind: "ember"
+            });
+          }
+        }
       }
     }
 
@@ -3096,12 +3237,13 @@
         ctx.save();
         ctx.globalAlpha = p.kind === "steam" ? alpha * 0.35 : alpha;
         ctx.fillStyle = p.color;
-        if (p.kind === "spark") {
+        if (p.kind === "spark" || p.kind === "ember") {
           ctx.shadowColor = p.color;
-          ctx.shadowBlur = 8;
+          ctx.shadowBlur = p.kind === "ember" ? 5 : 8;
         }
         ctx.beginPath();
-        ctx.arc(p.x, p.y, p.size * (p.kind === "steam" ? 1.5 - alpha * 0.5 : 1), 0, Math.PI * 2);
+        const size = p.kind === "steam" ? 1.5 - alpha * 0.5 : p.kind === "ember" ? 0.65 + alpha * 0.5 : 1;
+        ctx.arc(p.x, p.y, p.size * size, 0, Math.PI * 2);
         ctx.fill();
         ctx.restore();
       }
@@ -3147,11 +3289,23 @@
       ctx.lineTo(CANVAS_W - 94, 26);
       ctx.stroke();
       ctx.shadowBlur = 0;
+      const pipeLength = CANVAS_W - 188;
+      ctx.fillStyle = "#b9faff";
+      ctx.shadowColor = "#00e5ff";
+      ctx.shadowBlur = 9;
+      for (let i = 0; i < 5; i++) {
+        const x = 94 + ((this.time * 64 + i * pipeLength / 5) % pipeLength);
+        ctx.beginPath();
+        ctx.arc(x, 26, 2.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.shadowBlur = 0;
 
       // Forge hearths (orange molten vents) along trench walls
       const pulse = Math.sin(this.time * 3.4) * 0.15 + 0.85;
       for (const hearth of this.forgeHearths) {
         const hx = hearth.x;
+        const hearthHeat = Math.max(0, Math.min(1, hearth.temp / hearth.maxTemp));
         // Upper electrical relay cabinet
         ctx.fillStyle = "#16202e";
         ctx.strokeStyle = "#31455f";
@@ -3170,7 +3324,7 @@
 
         // Lower forge hearth glow
         const fg = ctx.createRadialGradient(hx, CANVAS_H - 36, 2, hx, CANVAS_H - 36, 56);
-        fg.addColorStop(0, `rgba(255, 149, 38, ${0.42 * pulse})`);
+        fg.addColorStop(0, `rgba(255, 149, 38, ${0.42 * pulse * hearthHeat})`);
         fg.addColorStop(1, "rgba(255, 149, 38, 0)");
         ctx.fillStyle = fg;
         ctx.fillRect(hx - 56, CANVAS_H - 92, 112, 60);
@@ -3179,8 +3333,32 @@
         ctx.strokeStyle = "#ff9526";
         ctx.lineWidth = 1.5;
         this.roundRect(ctx, hx - 22, CANVAS_H - 42, 44, 14, 3, true, true);
-        ctx.fillStyle = `rgba(255, 178, 77, ${0.85 * pulse})`;
+        ctx.fillStyle = `rgba(255, 178, 77, ${0.12 + 0.73 * pulse * hearthHeat})`;
         ctx.fillRect(hx - 14, CANVAS_H - 38, 28, 6);
+
+        const heat = hearthHeat;
+        if (heat > 0.06) {
+          for (let flame = 0; flame < 3; flame++) {
+            const flicker = Math.sin(this.time * 11 + hx * 0.04 + flame * 2.1);
+            const fx = hx - 8 + flame * 8;
+            const fy = CANVAS_H - 38;
+            const flameHeight = (7 + heat * 9) * (0.78 + (flicker + 1) * 0.16);
+            const flameGradient = ctx.createLinearGradient(fx, fy, fx, fy - flameHeight);
+            flameGradient.addColorStop(0, "rgba(255, 111, 32, 0.92)");
+            flameGradient.addColorStop(0.55, "rgba(255, 190, 64, 0.88)");
+            flameGradient.addColorStop(1, "rgba(255, 246, 184, 0.08)");
+            ctx.fillStyle = flameGradient;
+            ctx.shadowColor = "#ff9526";
+            ctx.shadowBlur = 7 * heat;
+            ctx.beginPath();
+            ctx.moveTo(fx - 3, fy);
+            ctx.bezierCurveTo(fx - 5, fy - flameHeight * 0.35, fx + 4 + flicker * 2, fy - flameHeight * 0.65, fx, fy - flameHeight);
+            ctx.bezierCurveTo(fx + 5, fy - flameHeight * 0.6, fx + 5, fy - flameHeight * 0.3, fx + 3, fy);
+            ctx.closePath();
+            ctx.fill();
+          }
+        }
+        ctx.shadowBlur = 0;
       }
 
       // Blue & orange ambient corner lighting
@@ -3255,32 +3433,37 @@
           ];
           const totalLength = points.slice(1).reduce((sum, point, i) =>
             sum + Math.hypot(point[0] - points[i][0], point[1] - points[i][1]), 0);
-          const progress = Math.min(1, ba.energyFlow + index * 0.025);
-          const distance = totalLength * progress;
-          let travelled = 0;
-          let position = points[points.length - 1];
-          for (let i = 1; i < points.length; i++) {
-            const segmentLength = Math.hypot(
-              points[i][0] - points[i - 1][0],
-              points[i][1] - points[i - 1][1]
-            );
-            if (travelled + segmentLength >= distance) {
-              const along = segmentLength ? (distance - travelled) / segmentLength : 0;
-              position = [
-                points[i - 1][0] + (points[i][0] - points[i - 1][0]) * along,
-                points[i - 1][1] + (points[i][1] - points[i - 1][1]) * along
-              ];
-              break;
+          for (let trail = 0; trail < 3; trail++) {
+            const progress = Math.min(1, ba.energyFlow + index * 0.025 - trail * 0.075);
+            if (progress <= 0) continue;
+            const distance = totalLength * progress;
+            let travelled = 0;
+            let position = points[points.length - 1];
+            for (let i = 1; i < points.length; i++) {
+              const segmentLength = Math.hypot(
+                points[i][0] - points[i - 1][0],
+                points[i][1] - points[i - 1][1]
+              );
+              if (travelled + segmentLength >= distance) {
+                const along = segmentLength ? (distance - travelled) / segmentLength : 0;
+                position = [
+                  points[i - 1][0] + (points[i][0] - points[i - 1][0]) * along,
+                  points[i - 1][1] + (points[i][1] - points[i - 1][1]) * along
+                ];
+                break;
+              }
+              travelled += segmentLength;
             }
-            travelled += segmentLength;
+            ctx.globalAlpha = glow * (1 - trail * 0.22);
+            ctx.fillStyle = "#e9fdff";
+            ctx.shadowColor = "#00e5ff";
+            ctx.shadowBlur = 12 - trail * 2;
+            ctx.beginPath();
+            ctx.arc(position[0], position[1], 3.5 - trail * 0.55, 0, Math.PI * 2);
+            ctx.fill();
           }
-          ctx.fillStyle = "#e9fdff";
-          ctx.shadowColor = "#00e5ff";
-          ctx.shadowBlur = 12;
-          ctx.beginPath();
-          ctx.arc(position[0], position[1], 3.5, 0, Math.PI * 2);
-          ctx.fill();
         }
+        ctx.globalAlpha = 1;
         ctx.shadowBlur = 0;
       }
 

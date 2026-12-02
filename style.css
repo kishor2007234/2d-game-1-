@@ -370,6 +370,34 @@ body {
   box-shadow: 0 0 6px var(--amber);
 }
 
+.volume-control {
+  min-height: 30px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 8px;
+  border: 1px solid #29394e;
+  border-radius: 5px;
+  background: rgba(8, 13, 20, 0.7);
+  color: var(--text-muted);
+  font: 700 0.65rem var(--font-mono);
+  letter-spacing: 0.08em;
+}
+
+.volume-control input {
+  width: 82px;
+  height: 4px;
+  accent-color: var(--cyan);
+  cursor: pointer;
+}
+
+.volume-control output {
+  width: 3ch;
+  color: var(--cyan);
+  text-align: right;
+  letter-spacing: 0;
+}
+
 @media (max-width: 780px) {
   .chassis-header {
     justify-content: center;
@@ -413,5 +441,14 @@ body {
   .ind-btn {
     padding: 6px 8px;
     font-size: 0.66rem;
+  }
+
+  .volume-control {
+    gap: 5px;
+    padding: 0 6px;
+  }
+
+  .volume-control input {
+    width: 62px;
   }
 }

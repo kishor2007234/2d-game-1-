@@ -94,6 +94,11 @@
         <button class="ind-btn" id="btnAudio" type="button" title="Toggle Audio (M)">
           <span class="btn-led active"></span>AUDIO: ON
         </button>
+        <label class="volume-control" for="audioVolume">
+          <span>VOL</span>
+          <input id="audioVolume" type="range" min="0" max="100" value="38" aria-label="Master volume">
+          <output id="audioVolumeValue" for="audioVolume">38%</output>
+        </label>
         <button class="ind-btn accent" id="btnHelp" type="button" title="Operator Manual (H)">
           <span class="btn-led"></span>MANUAL
         </button>
