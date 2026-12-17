@@ -1779,6 +1779,10 @@
           return;
         }
 
+        if (this.gameState === "START" && e.key === "Enter") {
+          this.startGame();
+          return;
+        }
         if (this.screen === "sectors" && ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key)) {
           e.preventDefault();
           const rowOffset = e.key === "ArrowUp" ? -5 : e.key === "ArrowDown" ? 5 : 0;
@@ -3970,7 +3974,7 @@
       ctx.fillStyle = "#95abc7";
       ctx.font = "13px Segoe UI, sans-serif";
       ctx.fillText(
-        "Move with WASD / Arrows. Press [E] near a pump; P / ESC pauses, R restarts.",
+        "Enter / Space starts. Move with WASD / Arrows; press E near a pump. P / ESC pauses, R restarts.",
         CANVAS_W / 2,
         py + 114
       );
@@ -4108,7 +4112,7 @@
         ["OVERPASS & SURGES", "Cross-bridges isolate streams. Surges lock both pumps briefly; watch the warning."],
         ["ROTATING SPOTLIGHT", "The moving cone reveals the playfield; objects outside its beam are darkened."],
         ["STABILIZE & SURVIVE", "Keep linked hearths above threshold until the stabilization bar completes. Cold hearths end the run."],
-        ["PAUSE & RESTART", "Press P or ESC to pause; press R to instantly restart the current sector."]
+        ["SHORTCUTS & TOUCH", "P / ESC pauses; R restarts; Z undo; M audio. Touch devices use the D-pad and action button."]
       ];
 
       ctx.textAlign = "left";
