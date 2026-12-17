@@ -1059,7 +1059,6 @@
       this.player.vx = 0;
       this.player.vy = 0;
       this.player.moving = false;
-      this.syncHUD();
     }
 
     startGame() {
