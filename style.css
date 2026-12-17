@@ -408,6 +408,42 @@ body {
   letter-spacing: 0;
 }
 
+.touch-controls {
+  display: none;
+}
+
+.touch-pad {
+  display: grid;
+  grid-template-columns: repeat(3, 54px);
+  grid-template-rows: repeat(3, 38px);
+  gap: 4px;
+}
+
+.touch-control {
+  appearance: none;
+  min-width: 0;
+  border: 1px solid #40536d;
+  border-radius: 5px;
+  background: linear-gradient(180deg, #253246 0%, #17202e 100%);
+  color: var(--text-main);
+  font: 700 0.62rem var(--font-mono);
+  letter-spacing: 0.04em;
+  touch-action: none;
+  user-select: none;
+}
+
+.touch-control:active {
+  border-color: var(--cyan);
+  background: #1d3446;
+}
+
+.touch-action {
+  width: min(34vw, 150px);
+  min-height: 84px;
+  border-color: #7c5222;
+  color: #ffd39e;
+}
+
 @media (max-width: 780px) {
   .chassis-header {
     justify-content: center;
@@ -435,6 +471,20 @@ body {
 
   #gameCanvas {
     max-width: min(960px, calc(100vw - 44px));
+  }
+}
+
+@media (max-width: 780px) and (pointer: coarse) {
+  .touch-controls {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    max-width: 984px;
+    padding: 8px 12px;
+    border: 1px solid var(--border-steel);
+    border-radius: 8px;
+    background: linear-gradient(180deg, #17202e 0%, #101620 100%);
   }
 }
 

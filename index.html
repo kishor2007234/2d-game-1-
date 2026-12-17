@@ -67,6 +67,21 @@
       <canvas id="gameCanvas" width="960" height="600" tabindex="0" role="application" aria-label="Interactive game board" aria-describedby="deckHint"></canvas>
     </section>
 
+    <section class="touch-controls" id="touchControls" aria-label="Touch movement controls">
+      <div class="touch-pad">
+        <span aria-hidden="true"></span>
+        <button class="touch-control" type="button" data-key="ArrowUp" aria-label="Move up">UP</button>
+        <span aria-hidden="true"></span>
+        <button class="touch-control" type="button" data-key="ArrowLeft" aria-label="Move left">LEFT</button>
+        <span aria-hidden="true"></span>
+        <button class="touch-control" type="button" data-key="ArrowRight" aria-label="Move right">RIGHT</button>
+        <span aria-hidden="true"></span>
+        <button class="touch-control" type="button" data-key="ArrowDown" aria-label="Move down">DOWN</button>
+        <span aria-hidden="true"></span>
+      </div>
+      <button class="touch-control touch-action" id="touchInteract" type="button">PUMP / INTERACT</button>
+    </section>
+
     <footer class="control-deck">
       <div class="deck-group">
         <button class="ind-btn" id="btnPrevLevel" type="button" title="Previous Sector ( [ )">

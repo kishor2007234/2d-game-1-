@@ -799,7 +799,9 @@
         btnAudio: document.getElementById("btnAudio"),
         audioVolume: document.getElementById("audioVolume"),
         audioVolumeValue: document.getElementById("audioVolumeValue"),
-        btnHelp: document.getElementById("btnHelp")
+        btnHelp: document.getElementById("btnHelp"),
+        touchControls: document.getElementById("touchControls"),
+        touchInteract: document.getElementById("touchInteract")
       };
 
       const audioSettings = this.loadAudioSettings();
@@ -1717,6 +1719,42 @@
     }
 
     bindEvents() {
+      for (const button of this.dom.touchControls.querySelectorAll("[data-key]")) {
+        const key = button.dataset.key;
+        button.addEventListener("pointerdown", (e) => {
+          e.preventDefault();
+          button.setPointerCapture(e.pointerId);
+          this.canvas.focus();
+          this.keys.add(key);
+        });
+        const releaseKey = () => this.keys.delete(key);
+        button.addEventListener("pointerup", releaseKey);
+        button.addEventListener("pointercancel", releaseKey);
+        button.addEventListener("lostpointercapture", releaseKey);
+      }
+
+      this.dom.touchInteract.addEventListener("click", () => {
+        this.sfx.ensure();
+        if (this.gameState === "START") {
+          this.startGame();
+        } else if (this.gameState === "PLAYING" && this.screen === "playing") {
+          if (this.isNearBellowsAssembly()) {
+            this.activateBellowsAssembly();
+          } else {
+            const near = this.getNearestInteractiveCell();
+            if (near) this.handleBoardClick(near.r, near.c);
+          }
+        } else if (this.gameState === "PAUSED") {
+          this.resumeGame();
+        } else if (this.gameState === "WON") {
+          if (this.levelIndex < LEVELS.length - 1) this.restartLevel(this.levelIndex + 1);
+          else this.openMenu("sectors");
+        } else if (this.gameState === "LOST") {
+          this.restartLevel();
+        }
+        this.canvas.focus();
+      });
+
       this.canvas.addEventListener("mousemove", (e) => {
         const pt = this.canvasPoint(e.clientX, e.clientY);
         this.mousePos = pt;
@@ -1962,6 +2000,15 @@
                 : "IN TRENCH";
       this.dom.playerStatus.className = `telemetry-value${this.gameState === "LOST" || this.surgeTimer > 0 ? " status-overload" : this.gameState === "PAUSED" || this.gameState === "WON" || nearbyBellows ? " status-charging" : " status-nominal"}`;
       this.dom.deckHint.textContent = this.getDeckInstruction();
+      this.dom.touchInteract.textContent = this.gameState === "START"
+        ? "START"
+        : this.gameState === "PAUSED"
+          ? "RESUME"
+          : this.gameState === "WON"
+            ? this.levelIndex < LEVELS.length - 1 ? "NEXT SECTOR" : "SECTORS"
+            : this.gameState === "LOST"
+              ? "RETRY"
+              : "PUMP / INTERACT";
 
       this.dom.status.className = "telemetry-value";
       this.dom.statusLamp.className = "brand-lamp";
