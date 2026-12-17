@@ -22,57 +22,11 @@
     return dx * dx + dy * dy < cr * cr;
   }
 
-  function resolveCircleRect(entity, rx, ry, rw, rh) {
-    const closestX = Math.max(rx, Math.min(entity.x, rx + rw));
-    const closestY = Math.max(ry, Math.min(entity.y, ry + rh));
-    const dx = entity.x - closestX;
-    const dy = entity.y - closestY;
-    const distSq = dx * dx + dy * dy;
-    if (distSq >= entity.radius * entity.radius) return false;
-
-    if (distSq > 0.0001) {
-      const dist = Math.sqrt(distSq);
-      const overlap = entity.radius - dist;
-      entity.x += (dx / dist) * overlap;
-      entity.y += (dy / dist) * overlap;
-    } else {
-      // Center is inside rect: push out along shortest axis
-      const leftPen = entity.x - rx;
-      const rightPen = rx + rw - entity.x;
-      const topPen = entity.y - ry;
-      const botPen = ry + rh - entity.y;
-      const minPen = Math.min(leftPen, rightPen, topPen, botPen);
-      if (minPen === leftPen) entity.x = rx - entity.radius;
-      else if (minPen === rightPen) entity.x = rx + rw + entity.radius;
-      else if (minPen === topPen) entity.y = ry - entity.radius;
-      else entity.y = ry + rh + entity.radius;
-    }
-    return true;
-  }
-
   function circleCircleCollide(x1, y1, r1, x2, y2, r2) {
     const dx = x1 - x2;
     const dy = y1 - y2;
     const minDist = r1 + r2;
     return dx * dx + dy * dy < minDist * minDist;
-  }
-
-  function resolveCircleCircle(entity, ox, oy, or) {
-    const dx = entity.x - ox;
-    const dy = entity.y - oy;
-    const distSq = dx * dx + dy * dy;
-    const minDist = entity.radius + or;
-    if (distSq >= minDist * minDist) return false;
-
-    if (distSq > 0.0001) {
-      const dist = Math.sqrt(distSq);
-      const overlap = minDist - dist;
-      entity.x += (dx / dist) * overlap;
-      entity.y += (dy / dist) * overlap;
-    } else {
-      entity.x += minDist;
-    }
-    return true;
   }
 
   const COLORS = {
@@ -2257,42 +2211,53 @@
       p.vx += (ix * p.speed - p.vx) * Math.min(1, dt * accel);
       p.vy += (iy * p.speed - p.vy) * Math.min(1, dt * accel);
 
-      p.x += p.vx * dt;
-      p.y += p.vy * dt;
+      const nextX = p.x + p.vx * dt;
+      if (this.playerCollidesAt(nextX, p.y)) p.vx = 0;
+      else p.x = nextX;
 
-      // Keep player inside substation relay trench playable boundaries
-      const minX = 88 + p.radius;
-      const maxX = CANVAS_W - 88 - p.radius;
-      const minY = 44 + p.radius;
-      const maxY = CANVAS_H - 48 - p.radius;
-      if (p.x < minX) { p.x = minX; p.vx = 0; }
-      if (p.x > maxX) { p.x = maxX; p.vx = 0; }
-      if (p.y < minY) { p.y = minY; p.vy = 0; }
-      if (p.y > maxY) { p.y = maxY; p.vy = 0; }
+      const nextY = p.y + p.vy * dt;
+      if (this.playerCollidesAt(p.x, nextY)) p.vy = 0;
+      else p.y = nextY;
+    }
 
-      // Resolve collisions with Bellows Assembly (circle)
-      for (const ba of this.bellowsAssemblies) {
-        resolveCircleCircle(p, ba.x, ba.y, ba.radius);
+    playerCollidesAt(x, y) {
+      const p = this.player;
+      if (
+        x < 88 + p.radius ||
+        x > CANVAS_W - 88 - p.radius ||
+        y < 44 + p.radius ||
+        y > CANVAS_H - 48 - p.radius
+      ) {
+        return true;
       }
 
-      // Resolve collisions with Forge Hearths & Relay Cabinets (rectangles)
+      for (const assembly of this.bellowsAssemblies) {
+        if (circleCircleCollide(x, y, p.radius, assembly.x, assembly.y, assembly.radius)) {
+          return true;
+        }
+      }
+
       for (const hearth of this.forgeHearths) {
-        resolveCircleRect(p, hearth.x - 28, 15, 56, 26);
-        resolveCircleRect(p, hearth.x - 22, CANVAS_H - 46, 44, 20);
+        if (
+          circleRectCollide(x, y, p.radius, hearth.x - 28, 15, 56, 26) ||
+          circleRectCollide(x, y, p.radius, hearth.x - 22, CANVAS_H - 46, 44, 20)
+        ) {
+          return true;
+        }
       }
 
-      // Resolve collisions with solid block tiles on the grid
       const { tileSize, originX, originY } = this.layout;
       for (let r = 0; r < this.rows; r++) {
         for (let c = 0; c < this.cols; c++) {
-          if (this.grid[r][c].type === "block") {
-            const rx = originX + c * tileSize + 4;
-            const ry = originY + r * tileSize + 4;
-            const rw = tileSize - 8;
-            resolveCircleRect(p, rx, ry, rw, rw);
+          if (this.grid[r][c].type !== "block") continue;
+          const rx = originX + c * tileSize + 4;
+          const ry = originY + r * tileSize + 4;
+          if (circleRectCollide(x, y, p.radius, rx, ry, tileSize - 8, tileSize - 8)) {
+            return true;
           }
         }
       }
+      return false;
     }
 
     isNearBellowsAssembly() {
