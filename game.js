@@ -1681,11 +1681,20 @@
       });
 
       window.addEventListener("keydown", (e) => {
+        const target = e.target;
         if (
-          ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key)
+          target instanceof Element &&
+          target.closest("input, textarea, select, button, a, [contenteditable='true']")
         ) {
-          e.preventDefault();
+          return;
         }
+
+        const movementKeys = ["w", "a", "s", "d", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"];
+        const isMovementKey = movementKeys.includes(e.key);
+        if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key)) e.preventDefault();
+        if (e.code === "Space") e.preventDefault();
+        if (e.repeat && !isMovementKey) return;
+
         this.keys.add(e.key.toLowerCase());
         this.keys.add(e.key);
 
@@ -1699,7 +1708,6 @@
             }
           }
         } else if (e.key === " ") {
-          e.preventDefault();
           if (this.gameState === "START") {
             this.startGame();
           } else if (this.gameState === "PLAYING" && this.screen === "playing") {
