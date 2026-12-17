@@ -727,6 +727,7 @@
       this.canvas = document.getElementById("gameCanvas");
       this.ctx = this.canvas.getContext("2d");
       this.sfx = new SoundFX();
+      this.reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
       // DOM Telemetry & Buttons
       this.dom = {
@@ -2037,6 +2038,7 @@
     // PARTICLES
     // -----------------------------------------------------------------------
     spawnSparks(r, c, color, count = 8) {
+      if (this.reducedMotion) return;
       const { tileSize, originX, originY } = this.layout;
       const cx = originX + (c + 0.5) * tileSize;
       const cy = originY + (r + 0.5) * tileSize;
@@ -2058,6 +2060,7 @@
     }
 
     spawnSteam(r, c, dir) {
+      if (this.reducedMotion) return;
       const { tileSize, originX, originY } = this.layout;
       const cx = originX + (c + 0.5 + DC[dir] * 0.45) * tileSize;
       const cy = originY + (r + 0.5 + DR[dir] * 0.45) * tileSize;
@@ -2084,7 +2087,7 @@
     loop(ts) {
       const dt = Math.min(0.05, (ts - (this.lastTs || ts)) / 1000);
       this.lastTs = ts;
-      this.time += dt;
+      if (!this.reducedMotion) this.time += dt;
 
       this.update(dt);
       this.render();
@@ -2093,7 +2096,8 @@
     }
 
     update(dt) {
-      // Smooth tile rotation & bellows expansion animations
+      const rotationStep = this.reducedMotion ? 1 : Math.min(1, dt * 18);
+      const expansionStep = this.reducedMotion ? 1 : Math.min(1, dt * 13);
       for (let r = 0; r < this.rows; r++) {
         for (let c = 0; c < this.cols; c++) {
           const t = this.grid[r][c];
@@ -2101,17 +2105,17 @@
           let diff = targetAngle - t.visualRot;
           while (diff > Math.PI) diff -= Math.PI * 2;
           while (diff < -Math.PI) diff += Math.PI * 2;
-          t.visualRot += diff * Math.min(1, dt * 18);
+          t.visualRot += diff * rotationStep;
 
           if (t.type === "actuator") {
             const targetExp = t.expanded ? 1 : 0;
-            t.animExpand += (targetExp - t.animExpand) * Math.min(1, dt * 13);
+            t.animExpand += (targetExp - t.animExpand) * expansionStep;
             if (t.carriage) {
               const cTarget = (t.carriage.rot || 0) * (Math.PI / 2);
               let cDiff = cTarget - t.carriage.visualRot;
               while (cDiff > Math.PI) cDiff -= Math.PI * 2;
               while (cDiff < -Math.PI) cDiff += Math.PI * 2;
-              t.carriage.visualRot += cDiff * Math.min(1, dt * 18);
+              t.carriage.visualRot += cDiff * rotationStep;
             }
           }
         }
@@ -2122,7 +2126,7 @@
         if (this.timeRemaining <= 0) {
           this.onSectorFailure("time");
         } else {
-          this.spotlightAngle += dt * 0.48;
+          if (!this.reducedMotion) this.spotlightAngle += dt * 0.48;
           this.updateVoltageSurge(dt);
           this.updatePlayer(dt);
           for (const assembly of this.bellowsAssemblies) {
@@ -2178,7 +2182,8 @@
             this.mousePos.y <= b.y + b.h
         );
         const target = hovered ? 1 : 0;
-        this.buttonHover.set(id, val + (target - val) * Math.min(1, dt * 14));
+        const hoverStep = this.reducedMotion ? 1 : Math.min(1, dt * 14);
+        this.buttonHover.set(id, val + (target - val) * hoverStep);
       }
     }
 
@@ -2196,7 +2201,8 @@
         ix /= len;
         iy /= len;
         p.moving = true;
-        p.walkPhase += dt * 11;
+        if (this.reducedMotion) p.walkPhase = 0;
+        else p.walkPhase += dt * 11;
         if (Math.abs(ix) >= Math.abs(iy)) {
           p.dir = ix > 0 ? DIR.E : DIR.W;
         } else {
@@ -2343,20 +2349,22 @@
             const deliveredPressure = Math.max(0, ba.airPressure - index * 3);
             h.pressure = deliveredPressure;
             h.temp = Math.min(h.maxTemp, h.temp + Math.round(deliveredPressure * 0.48));
-            for (let i = 0; i < 10; i++) {
-              const ang = -Math.PI * Math.random();
-              const spd = 40 + Math.random() * 90;
-              this.particles.push({
-                x: h.x + (Math.random() - 0.5) * 20,
-                y: CANVAS_H - 40,
-                vx: Math.cos(ang) * spd,
-                vy: Math.sin(ang) * spd,
-                life: 0.45 + Math.random() * 0.25,
-                maxLife: 0.7,
-                size: 2.2 + Math.random() * 2.4,
-                color: i % 2 === 0 ? "#ff9526" : "#00e5ff",
-                kind: "spark"
-              });
+            if (!this.reducedMotion) {
+              for (let i = 0; i < 10; i++) {
+                const ang = -Math.PI * Math.random();
+                const spd = 40 + Math.random() * 90;
+                this.particles.push({
+                  x: h.x + (Math.random() - 0.5) * 20,
+                  y: CANVAS_H - 40,
+                  vx: Math.cos(ang) * spd,
+                  vy: Math.sin(ang) * spd,
+                  life: 0.45 + Math.random() * 0.25,
+                  maxLife: 0.7,
+                  size: 2.2 + Math.random() * 2.4,
+                  color: i % 2 === 0 ? "#ff9526" : "#00e5ff",
+                  kind: "spark"
+                });
+              }
             }
           }
           if (connectedHearths.length > 0) this.sfx.playFire();
@@ -2378,7 +2386,7 @@
       for (const hearth of this.forgeHearths) {
         hearth.temp = Math.max(0, hearth.temp - hearth.coolRate * dt);
         hearth.pressure = Math.max(0, hearth.pressure - 7 * dt);
-        if (hearth.temp > 35) {
+        if (!this.reducedMotion && hearth.temp > 35) {
           hearth.emberTimer = (hearth.emberTimer || 0) + dt;
           if (hearth.emberTimer >= 0.28) {
             hearth.emberTimer %= 0.28;
@@ -3179,8 +3187,9 @@
         for (const d of ports) {
           ctx.beginPath();
           ctx.moveTo(0, 0);
-          const midX = DC[d] * reach * 0.5 + (Math.random() - 0.5) * 8;
-          const midY = DR[d] * reach * 0.5 + (Math.random() - 0.5) * 8;
+          const jitter = this.reducedMotion ? 0 : (Math.random() - 0.5) * 8;
+          const midX = DC[d] * reach * 0.5 + jitter;
+          const midY = DR[d] * reach * 0.5 + jitter;
           ctx.lineTo(midX, midY);
           ctx.lineTo(DC[d] * reach, DR[d] * reach);
           ctx.stroke();
