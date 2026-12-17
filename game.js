@@ -1809,10 +1809,6 @@
           return;
         }
 
-        if (this.gameState === "START" && e.key === "Enter") {
-          this.startGame();
-          return;
-        }
         if (this.screen === "sectors" && ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key)) {
           e.preventDefault();
           const rowOffset = e.key === "ArrowUp" ? -5 : e.key === "ArrowDown" ? 5 : 0;
@@ -1825,6 +1821,10 @@
         }
         if (this.screen === "sectors" && e.key === "Enter") {
           this.restartLevel(this.selectedSectorIndex);
+          return;
+        }
+        if (this.gameState === "START" && e.key === "Enter") {
+          this.startGame();
           return;
         }
 
