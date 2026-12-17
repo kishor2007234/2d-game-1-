@@ -128,6 +128,23 @@
       assert(game.sfx.enabled, "repeated mute shortcut changed audio state");
     });
 
+    test("touch controls expose all movement and interaction actions", () => {
+      const buttons = gameWindow.document.querySelectorAll("#touchControls [data-key]");
+      const keys = Array.from(buttons, (button) => button.dataset.key);
+      assert(keys.length === 4, "directional pad is incomplete");
+      assert(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].every((key) => keys.includes(key)),
+        "directional pad is missing a direction");
+      assert(gameWindow.document.getElementById("touchInteract"), "action button is missing");
+    });
+
+    test("Enter starts the title screen", () => {
+      game.loadLevel(0, false);
+      game.setGameState("START");
+      gameWindow.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
+      assert(game.gameState === "PLAYING", "Enter did not start the game");
+      game.setGameState("START");
+    });
+
     test("sector directory supports arrow and Enter navigation", () => {
       game.loadLevel(0, false);
       game.openMenu("sectors");
