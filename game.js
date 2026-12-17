@@ -802,6 +802,17 @@
         btnHelp: document.getElementById("btnHelp")
       };
 
+      const audioSettings = this.loadAudioSettings();
+      this.sfx.enabled = audioSettings.enabled;
+      this.sfx.volume = audioSettings.volume;
+      const volumePercent = Math.round(audioSettings.volume * 100);
+      this.dom.audioVolume.value = String(volumePercent);
+      this.dom.audioVolumeValue.value = `${volumePercent}%`;
+      this.dom.audioVolumeValue.textContent = `${volumePercent}%`;
+      this.dom.btnAudio.innerHTML = audioSettings.enabled
+        ? `<span class="btn-led active"></span>AUDIO: ON`
+        : `<span class="btn-led"></span>AUDIO: OFF`;
+
       // Progress persistence
       this.progress = this.loadProgress();
 
@@ -982,6 +993,46 @@
         completed[lvl.id] = { bestMoves: result.bestMoves, stars: result.stars };
       }
       return { completed };
+    }
+
+    loadAudioSettings() {
+      const defaults = { enabled: true, volume: 0.38 };
+      let raw;
+      try {
+        raw = localStorage.getItem("pcb_audio_v1");
+      } catch (error) {
+        console.warn("Unable to read saved audio settings.", error);
+        return defaults;
+      }
+      if (!raw) return defaults;
+
+      try {
+        const saved = JSON.parse(raw);
+        if (!saved || typeof saved !== "object" || Array.isArray(saved)) {
+          console.warn("Saved audio settings have an invalid structure.");
+          return defaults;
+        }
+        return {
+          enabled: typeof saved.enabled === "boolean" ? saved.enabled : defaults.enabled,
+          volume: Number.isFinite(saved.volume)
+            ? Math.max(0, Math.min(1, saved.volume))
+            : defaults.volume
+        };
+      } catch (error) {
+        console.warn("Saved audio settings are not valid JSON.", error);
+        return defaults;
+      }
+    }
+
+    saveAudioSettings() {
+      try {
+        localStorage.setItem("pcb_audio_v1", JSON.stringify({
+          enabled: this.sfx.enabled,
+          volume: this.sfx.volume
+        }));
+      } catch (error) {
+        console.warn("Unable to save audio settings.", error);
+      }
     }
 
     saveProgress() {
@@ -1842,6 +1893,7 @@
         this.dom.audioVolumeValue.value = `${volume}%`;
         this.dom.audioVolumeValue.textContent = `${volume}%`;
       });
+      this.dom.audioVolume.addEventListener("change", () => this.saveAudioSettings());
       this.dom.btnHelp.addEventListener("click", () => {
         if (this.screen === "manual") this.closeMenu();
         else this.openMenu("manual");
@@ -1858,6 +1910,7 @@
       } else {
         this.dom.btnAudio.innerHTML = `<span class="btn-led"></span>AUDIO: OFF`;
       }
+      this.saveAudioSettings();
     }
 
     syncHUD() {
