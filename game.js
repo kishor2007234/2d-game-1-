@@ -816,6 +816,9 @@
       this.spotlightCanvas.width = CANVAS_W;
       this.spotlightCanvas.height = CANVAS_H;
       this.spotlightCtx = this.spotlightCanvas.getContext("2d");
+      this.pixelRatio = 0;
+      this.configureCanvasResolution();
+      window.addEventListener("resize", () => this.configureCanvasResolution());
 
       // Controllable 2D Player Character & Sprite Sheet
       this.keys = new Set();
@@ -839,6 +842,18 @@
       this.bindEvents();
       this.loadLevel(0, false);
       requestAnimationFrame((ts) => this.loop(ts));
+    }
+
+    configureCanvasResolution() {
+      const ratio = Math.min(2, Math.max(1, window.devicePixelRatio || 1));
+      if (ratio === this.pixelRatio) return;
+      this.pixelRatio = ratio;
+      this.canvas.width = CANVAS_W * ratio;
+      this.canvas.height = CANVAS_H * ratio;
+      this.ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+      this.spotlightCanvas.width = CANVAS_W * ratio;
+      this.spotlightCanvas.height = CANVAS_H * ratio;
+      this.spotlightCtx.setTransform(ratio, 0, 0, ratio, 0, 0);
     }
 
     buildPlayerSpriteSheet() {
@@ -2514,7 +2529,8 @@
       const radius = 470;
       const halfAngle = 0.62;
       mask.setTransform(1, 0, 0, 1, 0, 0);
-      mask.clearRect(0, 0, CANVAS_W, CANVAS_H);
+      mask.clearRect(0, 0, this.spotlightCanvas.width, this.spotlightCanvas.height);
+      mask.setTransform(this.pixelRatio, 0, 0, this.pixelRatio, 0, 0);
       mask.globalCompositeOperation = "source-over";
       mask.globalAlpha = 1;
       mask.fillStyle = "rgba(2, 5, 10, 0.82)";
@@ -2543,7 +2559,7 @@
 
       mask.globalAlpha = 1;
       mask.globalCompositeOperation = "source-over";
-      ctx.drawImage(this.spotlightCanvas, 0, 0);
+      ctx.drawImage(this.spotlightCanvas, 0, 0, CANVAS_W, CANVAS_H);
 
       ctx.save();
       ctx.beginPath();
