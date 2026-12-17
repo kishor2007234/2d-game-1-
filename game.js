@@ -941,17 +941,55 @@
     }
 
     loadProgress() {
+      let raw;
       try {
-        const raw = localStorage.getItem("pcb_progress_v1");
-        if (raw) return JSON.parse(raw);
-      } catch (_) {}
-      return { completed: {} };
+        raw = localStorage.getItem("pcb_progress_v1");
+      } catch (error) {
+        console.warn("Unable to read saved sector progress.", error);
+        return { completed: {} };
+      }
+      if (!raw) return { completed: {} };
+
+      let saved;
+      try {
+        saved = JSON.parse(raw);
+      } catch (error) {
+        console.warn("Saved sector progress is not valid JSON.", error);
+        return { completed: {} };
+      }
+      if (!saved || typeof saved !== "object" || Array.isArray(saved) ||
+          !saved.completed || typeof saved.completed !== "object" || Array.isArray(saved.completed)) {
+        console.warn("Saved sector progress has an invalid structure.");
+        return { completed: {} };
+      }
+
+      const completed = {};
+      for (const lvl of LEVELS) {
+        const result = saved.completed[lvl.id];
+        if (!result) continue;
+        if (
+          typeof result !== "object" ||
+          Array.isArray(result) ||
+          !Number.isSafeInteger(result.bestMoves) ||
+          result.bestMoves < 0 ||
+          !Number.isInteger(result.stars) ||
+          result.stars < 0 ||
+          result.stars > 3
+        ) {
+          console.warn(`Ignoring invalid saved result for sector ${lvl.id}.`);
+          continue;
+        }
+        completed[lvl.id] = { bestMoves: result.bestMoves, stars: result.stars };
+      }
+      return { completed };
     }
 
     saveProgress() {
       try {
         localStorage.setItem("pcb_progress_v1", JSON.stringify(this.progress));
-      } catch (_) {}
+      } catch (error) {
+        console.warn("Unable to save sector progress.", error);
+      }
     }
 
     setGameState(state) {
