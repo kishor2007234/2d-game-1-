@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Plasma-Conduit Bellows Tests</title>
+  <style>
+    body { margin: 2rem auto; max-width: 760px; padding: 0 1rem; color: #dbe6f2; background: #070a0f; font: 16px/1.5 system-ui, sans-serif; }
+    li { margin: 0.4rem 0; }
+    .pass { color: #2cff9e; }
+    .fail { color: #ff3d5a; }
+    iframe { position: absolute; width: 1px; height: 1px; border: 0; }
+  </style>
+</head>
+<body>
+  <h1>Plasma-Conduit Bellows checks</h1>
+  <p>Run from the repository root with <code>python -m http.server 8080</code>.</p>
+  <ol id="results" aria-live="polite"></ol>
+  <p id="summary" role="status">Waiting for the game engine...</p>
+  <iframe id="gameFrame" src="index.html" title="Game test fixture"></iframe>
+  <script src="tests.js"></script>
+</body>
+</html>
