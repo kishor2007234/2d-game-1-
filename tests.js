@@ -108,6 +108,20 @@
       game.keys.clear();
     });
 
+    test("high-density canvas uses a scaled backing store", () => {
+      const previous = Object.getOwnPropertyDescriptor(gameWindow, "devicePixelRatio");
+      try {
+        Object.defineProperty(gameWindow, "devicePixelRatio", { configurable: true, value: 2 });
+        game.configureCanvasResolution();
+        assert(game.canvas.width === 1920 && game.canvas.height === 1200, "canvas backing store was not scaled");
+        assert(game.ctx.getTransform().a === 2, "drawing context was not scaled");
+      } finally {
+        if (previous) Object.defineProperty(gameWindow, "devicePixelRatio", previous);
+        else delete gameWindow.devicePixelRatio;
+        game.configureCanvasResolution();
+      }
+    });
+
     test("repeated shortcut events do not toggle audio", () => {
       game.sfx.enabled = true;
       gameWindow.dispatchEvent(new KeyboardEvent("keydown", { key: "m", repeat: true }));

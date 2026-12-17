@@ -727,7 +727,21 @@
       this.canvas = document.getElementById("gameCanvas");
       this.ctx = this.canvas.getContext("2d");
       this.sfx = new SoundFX();
-      this.reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      this.motionPreference = window.matchMedia("(prefers-reduced-motion: reduce)");
+      this.reducedMotion = this.motionPreference.matches;
+      const updateMotionPreference = (event) => {
+        this.reducedMotion = event.matches;
+        if (this.reducedMotion) {
+          this.time = 0;
+          this.spotlightAngle = 0;
+          this.particles.length = 0;
+        }
+      };
+      if (this.motionPreference.addEventListener) {
+        this.motionPreference.addEventListener("change", updateMotionPreference);
+      } else if (this.motionPreference.addListener) {
+        this.motionPreference.addListener(updateMotionPreference);
+      }
 
       // DOM Telemetry & Buttons
       this.dom = {
