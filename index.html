@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Plasma-Conduit Bellows</title>
   <link rel="stylesheet" href="style.css">
 </head>
@@ -53,7 +53,7 @@
         </div>
         <div class="telemetry-cell status-cell">
           <span class="telemetry-label">SYSTEM</span>
-          <span class="telemetry-value status-nominal" id="hudStatus">STANDBY</span>
+          <span class="telemetry-value status-nominal" id="hudStatus" role="status" aria-live="polite" aria-atomic="true">STANDBY</span>
         </div>
       </div>
     </header>
@@ -64,7 +64,7 @@
       <div class="corner-rivet bl"></div>
       <div class="corner-rivet br"></div>
 
-      <canvas id="gameCanvas" width="960" height="600"></canvas>
+      <canvas id="gameCanvas" width="960" height="600" tabindex="0" role="application" aria-label="Interactive game board" aria-describedby="deckHint"></canvas>
     </section>
 
     <footer class="control-deck">

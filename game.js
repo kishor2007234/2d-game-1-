@@ -811,6 +811,7 @@
       this.menuReturnState = null;
       this.failureReason = null;
       this.levelIndex = 0;
+      this.selectedSectorIndex = 0;
       this.moves = 0;
       this.history = [];
       this.grid = [];
@@ -992,6 +993,10 @@
 
     openMenu(screen) {
       this.menuReturnState = { gameState: this.gameState, screen: this.screen };
+      if (screen === "sectors") {
+        this.selectedSectorIndex = this.levelIndex;
+        this.canvas.focus();
+      }
       if (this.gameState === "PLAYING") {
         this.gameState = "PAUSED";
         this.keys.clear();
@@ -1686,6 +1691,21 @@
           target instanceof Element &&
           target.closest("input, textarea, select, button, a, [contenteditable='true']")
         ) {
+          return;
+        }
+
+        if (this.screen === "sectors" && ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key)) {
+          e.preventDefault();
+          const rowOffset = e.key === "ArrowUp" ? -5 : e.key === "ArrowDown" ? 5 : 0;
+          const colOffset = e.key === "ArrowLeft" ? -1 : e.key === "ArrowRight" ? 1 : 0;
+          this.selectedSectorIndex = Math.max(
+            0,
+            Math.min(LEVELS.length - 1, this.selectedSectorIndex + rowOffset + colOffset)
+          );
+          return;
+        }
+        if (this.screen === "sectors" && e.key === "Enter") {
+          this.restartLevel(this.selectedSectorIndex);
           return;
         }
 
@@ -3899,10 +3919,11 @@
         const cy = startY + row * (cardH + gap);
         const done = this.progress.completed[lvl.id];
         const current = idx === this.levelIndex;
+        const selected = idx === this.selectedSectorIndex;
 
         ctx.fillStyle = current ? "#152538" : "#111926";
-        ctx.strokeStyle = done ? "#2cff9e" : current ? "#00e5ff" : "#2a3b52";
-        ctx.lineWidth = current || done ? 2 : 1.2;
+        ctx.strokeStyle = selected ? "#ff9526" : done ? "#2cff9e" : current ? "#00e5ff" : "#2a3b52";
+        ctx.lineWidth = selected || done ? 2 : 1.2;
         this.roundRect(ctx, cx, cy, cardW, cardH, 6, true, true);
 
         ctx.textAlign = "left";
