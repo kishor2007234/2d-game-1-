@@ -769,6 +769,7 @@
       this.dom.btnAudio.innerHTML = audioSettings.enabled
         ? `<span class="btn-led active"></span>AUDIO: ON`
         : `<span class="btn-led"></span>AUDIO: OFF`;
+      this.dom.btnAudio.setAttribute("aria-pressed", String(audioSettings.enabled));
 
       // Progress persistence
       this.progress = this.loadProgress();
@@ -1925,6 +1926,7 @@
       } else {
         this.dom.btnAudio.innerHTML = `<span class="btn-led"></span>AUDIO: OFF`;
       }
+      this.dom.btnAudio.setAttribute("aria-pressed", String(this.sfx.enabled));
       this.saveAudioSettings();
     }
 
