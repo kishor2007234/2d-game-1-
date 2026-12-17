@@ -15,6 +15,7 @@ Open [http://localhost:8080](http://localhost:8080). Serving the files locally a
 ## Controls
 
 - Move: WASD or arrow keys
+- Start the title screen: Enter or Space
 - Pump/interact: E or Space when near a bellows or conduit
 - Rotate a conduit clockwise: left-click
 - Rotate counterclockwise: right-click or Shift+left-click
