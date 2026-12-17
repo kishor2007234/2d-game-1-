@@ -122,6 +122,25 @@
       }
     });
 
+    test("reduced-motion mode suppresses decorative particles and walking animation", () => {
+      const previous = game.reducedMotion;
+      try {
+        game.reducedMotion = true;
+        game.particles.length = 0;
+        game.spawnSparks(1, 1, "#ffffff");
+        game.spawnSteam(1, 1, 0);
+        game.player.walkPhase = 0;
+        game.keys.clear();
+        game.keys.add("d");
+        game.updatePlayer(0.05);
+        assert(game.particles.length === 0, "decorative particles were created");
+        assert(game.player.walkPhase === 0, "walking animation still advances");
+      } finally {
+        game.reducedMotion = previous;
+        game.keys.clear();
+      }
+    });
+
     test("repeated shortcut events do not toggle audio", () => {
       game.sfx.enabled = true;
       gameWindow.dispatchEvent(new KeyboardEvent("keydown", { key: "m", repeat: true }));
