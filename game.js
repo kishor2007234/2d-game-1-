@@ -1715,7 +1715,6 @@
           this.beginVoltageSurge();
         }
       }
-      this.syncHUD();
     }
 
     bindEvents() {
