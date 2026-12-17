@@ -1812,6 +1812,10 @@
         this.keys.clear();
       });
 
+      document.addEventListener("visibilitychange", () => {
+        if (document.hidden && this.gameState === "PLAYING") this.pauseGame();
+      });
+
       window.addEventListener("keydown", (e) => {
         const target = e.target;
         if (
